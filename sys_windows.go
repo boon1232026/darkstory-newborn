@@ -189,12 +189,24 @@ func (w *winBackend) Focus(pid uint32) error {
 }
 
 func (w *winBackend) Kill(pid uint32) error {
-	h, err := windows.OpenProcess(procTerminate, false, pid)
-	if err != nil {
-		return err
+	var openErr error
+	if h, err := windows.OpenProcess(procTerminate, false, pid); err == nil {
+		openErr = windows.TerminateProcess(h, 1)
+		windows.CloseHandle(h)
+		if openErr == nil {
+			return nil
+		}
+	} else {
+		openErr = err
 	}
-	defer windows.CloseHandle(h)
-	return windows.TerminateProcess(h, 1)
+	// fallback: taskkill kills the whole tree (launcher -> game child) and
+	// sometimes succeeds where OpenProcess was denied
+	out, err := exec.Command("taskkill", "/F", "/T", "/PID",
+		strconv.Itoa(int(pid))).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%v / taskkill: %s", openErr, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // ---------- network adapters ----------

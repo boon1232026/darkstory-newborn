@@ -15,10 +15,18 @@ import (
 var slotNameRe = regexp.MustCompile(`^DS\d{1,3}$`)
 
 const (
-	GamesRoot   = `C:\Games`
 	LauncherExe = "DarkStory NewBorn.exe"
 	SlotsFile   = "session-network.json"
 )
+
+// GamesRoot is where slot folders (DS1, DS2, ...) live; override with
+// DS_GAMES_ROOT if the games are installed elsewhere (e.g. D:\Games).
+var GamesRoot = func() string {
+	if v := os.Getenv("DS_GAMES_ROOT"); v != "" {
+		return v
+	}
+	return `C:\Games`
+}()
 
 var (
 	slotsMu   sync.RWMutex
@@ -184,7 +192,7 @@ type Backend interface {
 func slotOfPath(path string) string {
 	p := strings.ToLower(strings.ReplaceAll(path, "/", `\`))
 	for _, s := range detectedSlots() {
-		if strings.HasPrefix(p, `c:\games\`+strings.ToLower(s)+`\`) {
+		if strings.Contains(p, `\`+strings.ToLower(s)+`\`) {
 			return s
 		}
 	}
