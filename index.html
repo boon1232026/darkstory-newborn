@@ -29,6 +29,11 @@ select { background:var(--panel2); color:var(--text); border:1px solid var(--lin
          border-radius:4px; padding:5px 8px; font:inherit; max-width:100%; }
 label.cb { display:inline-flex; gap:5px; align-items:center; color:var(--text); white-space:nowrap; }
 .grid { display:grid; grid-template-columns:1fr; gap:14px; }
+.dashboard { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:14px; }
+@media (max-width:900px){ .dashboard{grid-template-columns:1fr;} }
+.col { min-width:0; }
+#procs td, #adapters td { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:200px; }
+#events { height:120px; }
 .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:0; }
 .tab { padding:9px 20px; border:1px solid var(--line); border-bottom:none;
        border-radius:8px 8px 0 0; background:var(--panel2); color:var(--dim);
@@ -83,6 +88,8 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
 <div class="tabs" id="slotTabs"></div>
 <div class="grid" id="slotCards"></div>
 
+<div class="dashboard">
+<div class="col">
 <div class="panel-title">PROCESS เกม &nbsp;/&nbsp; อัปเดตทุก 2 วินาที</div>
 <div class="card" style="padding:0; overflow:auto">
 <table><thead><tr>
@@ -93,6 +100,10 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
 <div class="panel-title">ภาพรวม &nbsp;<span id="totals" class="badge" style="font-weight:400"></span></div>
 <canvas id="chart"></canvas>
 
+<div class="panel-title">เหตุการณ์ &nbsp;/&nbsp; เวลาเครื่อง</div>
+<div id="events"></div>
+</div>
+<div class="col">
 <div class="panel-title">การ์ดเน็ตของเครื่อง</div>
 <div class="card" style="padding:0; overflow:auto">
 <table><thead><tr>
@@ -106,12 +117,11 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
     <input type="text" id="quickProxy" placeholder="host:port  (ใช้กับ Windows ทันที)" style="width:230px">
     <button onclick="applyProxy()">ตั้งค่า proxy</button>
     <button onclick="restoreProxy()">คืนค่าเดิม</button>
-    <span class="hint">เกมที่ใช้ raw socket อาจไม่ผ่าน HTTP proxy — ถ้าต้องการบังคับทุก traffic ให้ใช้ ForceBindIP หรือ proxifier</span>
   </div>
+  <div class="hint">เกมที่ใช้ raw socket อาจไม่ผ่าน HTTP proxy — ถ้าต้องการบังคับทุก traffic ให้ใช้ ForceBindIP หรือ proxifier</div>
 </div>
-
-<div class="panel-title">เหตุการณ์ &nbsp;/&nbsp; เวลาเครื่อง</div>
-<div id="events"></div>
+</div>
+</div>
 
 <script>
 const $ = s => document.querySelector(s);
