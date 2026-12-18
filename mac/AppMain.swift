@@ -3,6 +3,7 @@ import WebKit
 
 class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 	var window: NSWindow!
+	var web: WKWebView!
 	var server: Process?
 
 	func applicationDidFinishLaunching(_ n: Notification) {
@@ -14,7 +15,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 		window.title = "DarkStory Sessions"
 		window.minSize = NSSize(width: 760, height: 560)
 		window.delegate = self
-		let web = WKWebView(frame: window.contentView!.bounds)
+		web = WKWebView(frame: window.contentView!.bounds)
 		web.autoresizingMask = [.width, .height]
 		window.contentView!.addSubview(web)
 		window.center()
@@ -45,15 +46,34 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 			DispatchQueue.main.async {
 				if (resp as? HTTPURLResponse)?.statusCode == 200 {
 					web.load(URLRequest(url: URL(string: "http://127.0.0.1:47190/")!))
-				} else if tries < 60 {
-					self.loadWhenReady(web, tries: tries + 1)
 				} else {
-					web.loadHTMLString(
-						"<body style='background:#0a1119;color:#eaf2f0;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><h2>server ไม่ตอบสนอง — ลองเปิดใหม่</h2></body>",
-						baseURL: nil)
+					if tries == 40 {
+						self.showError(web)
+					}
+					// keep retrying in the background — swap to the real UI
+					// as soon as the server answers
+					self.loadWhenReady(web, tries: tries + 1)
 				}
 			}
 		}.resume()
+	}
+
+	func showError(_ web: WKWebView) {
+		web.loadHTMLString("""
+			<body style="background:#0a1119;color:#eaf2f0;font-family:sans-serif;
+			  display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0">
+			  <h2>server ไม่ตอบสนอง</h2>
+			  <button onclick="window.location.href='http://127.0.0.1:47190/'"
+			    style="background:#4fe3b1;color:#06251b;border:none;border-radius:8px;
+			    padding:10px 28px;font-size:16px;font-weight:700;cursor:pointer">ลองใหม่</button>
+			</body>
+			""", baseURL: nil)
+	}
+
+	func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+		window.makeKeyAndOrderFront(nil)
+		web.load(URLRequest(url: URL(string: "http://127.0.0.1:47190/")!))
+		return true
 	}
 
 	func applicationWillTerminate(_ n: Notification) {
