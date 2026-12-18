@@ -159,12 +159,13 @@ function cardHTML(slot) {
       <label class="cb"><input type="checkbox" id="bd-${slot}" onchange="saveSlot('${slot}')"> ผูกจอเข้ากับ adapter (ForceBindIP)</label>
     </div>
 
-    <div class="sec">2. MAC ของ adapter ที่เลือก — เปลี่ยนเพื่อให้เกมเห็น MAC ต่างกัน (ต้องเปิดโปรแกรมแบบ admin)</div>
+    <div class="sec">2. MAC ของ adapter ที่เลือก — เปลี่ยนเพื่อให้เกมเห็น MAC ต่างกัน (โปรแกรมขอสิทธิ์ admin เองตอนเปิด)</div>
     <div class="row"><span class="k">MAC</span>
-      <input type="text" id="mac-${slot}" placeholder="AA:BB:CC:DD:EE:FF" style="width:160px">
+      <input type="text" id="mac-${slot}" placeholder="AA:BB:CC:DD:EE:FF" style="width:160px" onchange="saveSlot('${slot}')">
       <button onclick="randMAC('${slot}')">สุ่ม</button>
       <button onclick="applyMAC('${slot}')">ใช้ MAC นี้</button>
       <button onclick="resetMAC('${slot}')">คืนค่าโรงงาน</button>
+      <label class="cb"><input type="checkbox" id="mal-${slot}" checked onchange="saveSlot('${slot}')"> ใช้ตอนเปิดเกม</label>
     </div>
 
     <div class="sec">3. Proxy ของจอนี้ — ตั้งให้ Windows ชั่วคราวตอนเปิดเกม แล้วคืนค่าเดิมอัตโนมัติ</div>
@@ -191,7 +192,9 @@ async function openSlot(slot){
   post('/api/open',{slot}, $('#msg-'+slot));
 }
 async function saveSlot(slot){
-  const cfg={adapter:guidOf(slot)||"",proxy:$('#px-'+slot).value.trim(),
+  const cfg={adapter:guidOf(slot)||"",mac:$('#mac-'+slot).value.trim(),
+    macAtLaunch:$('#mal-'+slot).checked,
+    proxy:$('#px-'+slot).value.trim(),
     atLaunch:$('#al-'+slot).checked,hold:+($('#hd-'+slot).value||45),
     bind:$('#bd-'+slot).checked,
     machineID:$('#mid-'+slot).value.trim(),fakeID:$('#fid-'+slot).checked};
@@ -199,6 +202,7 @@ async function saveSlot(slot){
 }
 async function randMAC(slot){
   const j=await api('/api/randommac'); $('#mac-'+slot).value=j.mac;
+  saveSlot(slot);
 }
 function newMachineID(slot){
   const h=()=>crypto.getRandomValues(new Uint8Array(1))[0].toString(16).padStart(2,'0');
@@ -284,10 +288,11 @@ function render(j){
     const px=$('#px-'+s); if(document.activeElement!==px && slots[s]) px.value=slots[s].proxy||'';
     if(slots[s]){ $('#al-'+s).checked=slots[s].atLaunch; $('#hd-'+s).value=slots[s].hold||45; $('#bd-'+s).checked=!!slots[s].bind;
       const mid=$('#mid-'+s); if(document.activeElement!==mid) mid.value=slots[s].machineID||'';
-      $('#fid-'+s).checked=!!slots[s].fakeID; }
+      $('#fid-'+s).checked=!!slots[s].fakeID; $('#mal-'+s).checked=slots[s].macAtLaunch!==false; }
     const mf=$('#mac-'+s);
     const ad=adapters.find(a=>a.guid===guidOf(s));
-    if(ad && document.activeElement!==mf && mf.value==='') mf.value = ad.spoofMAC||ad.mac||'';
+    if(document.activeElement!==mf && slots[s] && slots[s].mac) mf.value=slots[s].mac;
+    else if(ad && document.activeElement!==mf && mf.value==='') mf.value = ad.spoofMAC||ad.mac||'';
   }
 
   $('#procs').innerHTML=(j.procs||[]).map(p=>`<tr>

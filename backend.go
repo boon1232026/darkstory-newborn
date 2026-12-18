@@ -80,23 +80,25 @@ type ProxyState struct {
 
 type SlotConfig struct {
 	AdapterGUID string `json:"adapter"`
+	MAC         string `json:"mac"`         // desired spoofed MAC for the slot's adapter
+	MacAtLaunch bool   `json:"macAtLaunch"` // apply MAC to the adapter when opening the game
 	Proxy       string `json:"proxy"`
 	AtLaunch    bool   `json:"atLaunch"`
 	HoldSec     int    `json:"hold"`
 	Bind        bool   `json:"bind"`
-	MachineID   string `json:"machineID"`   // fake machine GUID for this slot
-	FakeID      bool   `json:"fakeID"`      // apply MachineID at launch
+	MachineID   string `json:"machineID"` // fake machine GUID for this slot
+	FakeID      bool   `json:"fakeID"`    // apply MachineID at launch
 }
 
 // IdentitySnapshot captures the registry machine-identity values so they can
 // be restored after a launch window.
 type IdentitySnapshot struct {
-	MachineGuid      string `json:"machineGuid"`
-	MachineGuidSet   bool   `json:"machineGuidSet"`
-	SqmMachineID     string `json:"sqmMachineId"`
-	SqmSet           bool   `json:"sqmSet"`
-	HwProfileGuid    string `json:"hwProfileGuid"`
-	HwProfileSet     bool   `json:"hwProfileSet"`
+	MachineGuid    string `json:"machineGuid"`
+	MachineGuidSet bool   `json:"machineGuidSet"`
+	SqmMachineID   string `json:"sqmMachineId"`
+	SqmSet         bool   `json:"sqmSet"`
+	HwProfileGuid  string `json:"hwProfileGuid"`
+	HwProfileSet   bool   `json:"hwProfileSet"`
 }
 
 type Status struct {
@@ -229,7 +231,7 @@ func appDir() string {
 }
 
 func defaultSlotConfig() *SlotConfig {
-	return &SlotConfig{AtLaunch: true, HoldSec: 45, MachineID: newGUID()}
+	return &SlotConfig{MacAtLaunch: true, AtLaunch: true, HoldSec: 45, MachineID: newGUID()}
 }
 
 func loadSlots() map[string]*SlotConfig {

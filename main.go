@@ -21,13 +21,13 @@ var indexHTML []byte
 var (
 	backend Backend
 
-	mu          sync.Mutex
-	slots       map[string]*SlotConfig
-	events      []string
-	history     []sample
-	prevCPU     = map[uint32]cpuSample{}
-	proxyBackup *ProxyState
-	lastScan    []Proc
+	mu           sync.Mutex
+	slots        map[string]*SlotConfig
+	events       []string
+	history      []sample
+	prevCPU      = map[uint32]cpuSample{}
+	proxyBackup  *ProxyState
+	lastScan     []Proc
 	lastTotalCPU *float64
 	lastTotalMem float64
 )
@@ -66,8 +66,8 @@ func scanProcesses() ([]Proc, *float64, float64) {
 	for _, r := range raw {
 		p := Proc{
 			PID: r.PID, Name: r.Name, Path: r.Path,
-			Slot:   slotOfPath(r.Path),
-			MemMB:  r.MemMB, Uptime: fmtUptime(float64(now.Unix() - r.CreateUnix)),
+			Slot:  slotOfPath(r.Path),
+			MemMB: r.MemMB, Uptime: fmtUptime(float64(now.Unix() - r.CreateUnix)),
 			HasWindow: r.HasWindow,
 		}
 		if prev, ok := prevCPU[r.PID]; ok {
@@ -189,8 +189,20 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	if cfg == nil {
 		cfg = &SlotConfig{}
 	}
-	// Apply the slot's proxy + machine identity just before launch; restore
-	// both after the hold time.
+	// Apply the slot's MAC, proxy + machine identity just before launch;
+	// proxy and identity restore after the hold time, MAC stays until reset.
+	if cfg.MacAtLaunch && cfg.MAC != "" && cfg.AdapterGUID != "" {
+		if !backend.IsAdmin() {
+			logEvent("%s    mac-at-launch skipped: admin required", req.Slot)
+		} else if m, err := normalizeMAC(cfg.MAC); err != nil {
+			logEvent("%s    mac invalid: %s", req.Slot, err)
+		} else if err := backend.SetAdapterMAC(cfg.AdapterGUID, m); err != nil {
+			logEvent("%s    mac apply failed: %s", req.Slot, err)
+		} else {
+			logEvent("%s    MAC %s applied to adapter", req.Slot, m)
+			time.Sleep(1500 * time.Millisecond) // let the link come back up
+		}
+	}
 	var proxySnap *ProxyState
 	var idSnap *IdentitySnapshot
 	if cfg.AtLaunch && cfg.Proxy != "" {
@@ -352,7 +364,7 @@ func handleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logEvent("Windows proxy set to %s", req.Server)
-	apiOK(w, "proxy applied: " + req.Server)
+	apiOK(w, "proxy applied: "+req.Server)
 }
 
 func handleCreateSlot(w http.ResponseWriter, r *http.Request) {
@@ -446,6 +458,14 @@ func openBrowser(url string) {
 
 func main() {
 	backend = newBackend()
+	// On Windows relaunch elevated automatically: MAC and machine-id
+	// spoofing need admin. If the user declines UAC, keep running
+	// non-elevated (those features will just report "admin required").
+	if backend.Platform() == "windows" && !backend.IsAdmin() {
+		if err := backend.Elevate(); err == nil {
+			os.Exit(0)
+		}
+	}
 	setSlotNames(backend.DetectSlots())
 	slots = loadSlots()
 	go sampler()
