@@ -1,8 +1,8 @@
 @echo off
 rem ============================================================
 rem  DarkStory NewBorn - Clone game folder into N instances
+rem  Double-click and follow the prompt, or:
 rem  Usage: 1_setup_folders.bat [source_folder] [count]
-rem  Example: 1_setup_folders.bat "C:\Games\DarkStory NewBorn" 5
 rem ============================================================
 
 setlocal
@@ -11,12 +11,26 @@ set "BASE=C:\Games"
 set "SRC=%~1"
 set "COUNT=%~2"
 
-if "%SRC%"=="" set "SRC=%BASE%\DarkStory NewBorn"
 if "%COUNT%"=="" set "COUNT=5"
 
+if "%SRC%"=="" (
+    if exist "%BASE%\DarkStory NewBorn\DarkStory NewBorn.exe" (
+        set "SRC=%BASE%\DarkStory NewBorn"
+    ) else (
+        echo.
+        echo  Drag the extracted game folder into this window,
+        echo  or type its path, then press Enter.
+        echo  Example: C:\Games\DarkStory NewBorn
+        echo.
+        set /p "SRC=Game folder: "
+        set "SRC=%SRC:"=%"
+    )
+)
+
 if not exist "%SRC%\DarkStory NewBorn.exe" (
+    echo.
     echo [ERROR] Not found: "%SRC%\DarkStory NewBorn.exe"
-    echo Put the extracted game folder path as argument 1
+    echo Make sure you extracted the zip first - do not point to the zip file.
     pause
     exit /b 1
 )
@@ -32,4 +46,5 @@ for /L %%i in (1,1,%COUNT%) do (
 
 echo.
 echo Done. Folders: %BASE%\DS1 .. DS%COUNT%
+echo Next: run 2_start_all.bat to open all windows.
 pause
