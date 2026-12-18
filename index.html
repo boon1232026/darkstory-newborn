@@ -81,6 +81,11 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
   <span class="spacer"></span>
   <button id="btnElevate" style="display:none">เปิดใหม่ด้วยสิทธิ์ admin เครื่อง</button>
   <button onclick="addSlot()">+ เพิ่มจอ</button>
+  <span id="addSlotBox" style="display:none">
+    <input type="text" id="newSlotName" style="width:90px;padding:6px 8px" placeholder="DS5">
+    <button onclick="doAddSlot()">สร้าง</button>
+    <button onclick="$('#addSlotBox').style.display='none'">ยกเลิก</button>
+  </span>
   <button id="btnNet" onclick="toggleNet()">เครือข่ายของเครื่อง ▾</button>
 </div>
 
@@ -283,10 +288,22 @@ function vmSetIP(path, name){
 function openGuest(ip){ window.open('http://'+ip+':47190','_blank'); }
 function sysPage(p){ post('/api/syspage',{page:p}); }
 function elevate(){ post('/api/elevate',{}); }
-async function addSlot(){
-  const n=prompt("ชื่อจอใหม่ (DS3, DS4, …):\nเกมจะก็อปโฟลเดอร์จาก C:\\Games\\DarkStory NewBorn ให้เองบนเครื่อง Windows");
-  if(!n) return;
-  post('/api/createslot',{name:n.trim()});
+function addSlot(){
+  const box=$('#addSlotBox');
+  box.style.display = box.style.display==='none' ? '' : 'none';
+  if(box.style.display!=='none'){
+    // suggest the next DS number
+    let mx=0;
+    for(const s of Object.keys(slots)){ const n=parseInt(s.replace(/\D/g,''))||0; if(n>mx)mx=n; }
+    $('#newSlotName').value='DS'+(mx+1);
+    $('#newSlotName').focus();
+  }
+}
+async function doAddSlot(){
+  const n=$('#newSlotName').value.trim();
+  if(!n){ $('#newSlotName').focus(); return; }
+  const j=await post('/api/createslot',{name:n});
+  if(!j.error) $('#addSlotBox').style.display='none';
 }
 function slotSort(a,b){
   const na=parseInt(a.replace(/\D/g,''))||0, nb=parseInt(b.replace(/\D/g,''))||0;
