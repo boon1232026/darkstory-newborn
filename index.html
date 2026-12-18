@@ -125,10 +125,11 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
 <div class="panel-title">เครื่องเสมือน (VMware) — แต่ละ VM = fingerprint แยก = เพิ่มได้อีก 2 จอ/ตัว</div>
 <div class="card" style="padding:0; overflow:auto">
 <table><thead><tr>
-  <th>VM</th><th>พาธ .vmx</th><th>สถานะ</th><th></th>
+  <th>VM</th><th>MAC / IP ของ guest</th><th>ซ่อนแล้ว</th><th>สถานะ</th><th>จอเกม</th><th></th>
 </tr></thead><tbody id="vms"></tbody></table></div>
-<div class="hint">ต้อง patch VM ด้วยสคริปต์ในโฟลเดอร์ <span class="mono">vm/</span> ก่อน (vm-hide-host + vm-hide-guest — ดู vm/README_VM.md)
-  และเปิด DarkStorySessions.exe แยกภายในแต่ละ VM — หน้านี้ควบคุมเฉพาะเครื่องที่โปรแกรมรันอยู่</div>
+<div class="hint">กด "ซ่อน VM" = patch .vmx อัตโนมัติ (ปิด VM → patch → เปิดคืน) — ใน guest รัน
+  <span class="mono">DarkStorySessions.exe</span> ด้วย <span class="mono">vm\run-remote.bat</span> เพื่อให้ host เห็น/คุมได้ —
+  ถ้าใช้ bridged ให้ใส่ IP ของ guest เอง ดู vm/README_VM.md</div>
 <div class="proxyinfo" id="vmState"></div>
 </div>
 </div>
@@ -271,6 +272,15 @@ function vmCtl(path, action){
   if(!confirm(msg)) return;
   post('/api/vm',{path,action});
 }
+function vmHide(path){
+  if(!confirm(`ซ่อน VM นี้?\n${path}\n\nถ้า VM กำลังเปิด จะถูกปิด → patch .vmx → เปิดคืนอัตโนมัติ\nใน guest ให้รัน vm-hide-guest.ps1 ครั้งเดียวด้วย`)) return;
+  post('/api/vm/hide',{path});
+}
+function vmSetIP(path, name){
+  const ip=$('#vmip-'+name).value.trim();
+  post('/api/vmip',{path,ip});
+}
+function openGuest(ip){ window.open('http://'+ip+':47190','_blank'); }
 function sysPage(p){ post('/api/syspage',{page:p}); }
 function elevate(){ post('/api/elevate',{}); }
 async function addSlot(){
@@ -374,11 +384,27 @@ function render(j){
     `<span class="mono">${a.name}</span> <button style="padding:2px 8px" onclick="removeTunnel('${a.name}')">ยกเลิก</button>`).join('  ');
 
   const vms=j.vms||[];
-  $('#vms').innerHTML=vms.map(v=>`<tr>
-    <td>${v.name||'?'}</td><td class="mono dim">${v.path||''}</td>
+  $('#vms').innerHTML=vms.map(v=>{
+    const p=v.path.replace(/\\/g,'\\\\');
+    const net = v.guestIP
+      ? `<span class="mono">${v.mac||'--'}</span><br><span class="mono" style="color:var(--mint)">${v.guestIP}</span>`
+      : `<span class="mono">${v.mac||'--'}</span><br><input id="vmip-${v.name}" placeholder="IP ของ guest" style="width:110px;padding:2px 6px">
+         <button style="padding:2px 8px" onclick="vmSetIP('${p}','${v.name}')">บันทึก</button>`;
+    const ctl = v.online
+      ? `<button style="padding:2px 8px" onclick="openGuest('${v.guestIP}')">หน้าควบคุม</button>`
+      : '';
+    return `<tr>
+    <td>${v.name||'?'}</td><td>${net}</td>
+    <td>${v.hidden?'<span style="color:var(--mint)">ซ่อนแล้ว</span>':'<span style="color:var(--warn)">ยังไม่ซ่อน</span>'}</td>
     <td>${v.running?'<span style="color:var(--mint)">กำลังเปิด</span>':'ปิด'}</td>
-    <td><button style="padding:2px 8px" onclick="vmCtl('${v.path.replace(/\\/g,'\\\\')}','${v.running?'stop':'start'}')">${v.running?'ปิด':'เปิด'}</button></td>
-  </tr>`).join('') || '<tr><td colspan="4" class="dim">ไม่พบ VM ใน inventory ของ VMware — สร้าง VM ใน Workstation ก่อน</td></tr>';
+    <td>${v.online?`${v.games} จอ · fp ${v.guestFp||'--'}`:'--'}</td>
+    <td style="white-space:nowrap">
+      <button style="padding:2px 8px" onclick="vmCtl('${p}','${v.running?'stop':'start'}')">${v.running?'ปิด':'เปิด'}</button>
+      ${v.hidden?'':`<button style="padding:2px 8px" onclick="vmHide('${p}')">ซ่อน VM</button>`}
+      ${ctl}
+    </td>
+  </tr>`;
+  }).join('') || '<tr><td colspan="6" class="dim">ไม่พบ VM ใน inventory ของ VMware — สร้าง VM ใน Workstation ก่อน</td></tr>';
   $('#vmState').textContent = j.vmrun ? '' : 'vmrun: ไม่พบ — ติดตั้ง VMware Workstation ก่อน';
 
   const box=$('#events');

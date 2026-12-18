@@ -27,12 +27,10 @@
 - **อย่า** install VMware Tools (ถ้าลงแล้วไม่เป็นไร — สคริปต์ guest
   จะปิด services ที่เป็นตัวบอก VM แต่เก็บ display driver ไว้ให้ 3D ใช้ได้)
 
-### 3. ปิด VM → patch .vmx
-บน host:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File vm-hide-host.ps1 -VmxPath "D:\VMs\DSVM1\DSVM1.vmx"
-```
+### 3. ซ่อน VM — กดปุ่มในโปรแกรมได้เลย (auto)
+เปิด DarkStorySessions.exe บน host → panel "เครือข่ายของเครื่อง" → ตาราง
+"เครื่องเสมือน" → กด **"ซ่อน VM"** — โปรแกรมจะปิด VM → patch .vmx →
+เปิดคืนให้เอง (เทียบเท่ารัน `vm-hide-host.ps1` ด้วยมือ)
 
 สคริปต์จะ:
 - ปิด hypervisor CPUID (`hypervisor.cpuid.v0`)
@@ -44,7 +42,8 @@ powershell -ExecutionPolicy Bypass -File vm-hide-host.ps1 -VmxPath "D:\VMs\DSVM1
 
 ### 4. เปิด VM → ลง Windows + เกม
 - ก็อปโฟลเดอร์ `C:\Games\DarkStory NewBorn` เข้าไปใน guest
-- ก็อป `DarkStorySessions.exe` + `ForceBindIP64.exe` + ลง WireGuard (ถ้าจะใช้ tunnel)
+- ก็อป `DarkStorySessions.exe` + `ForceBindIP64.exe` + `vm\run-remote.bat`
+  + ลง WireGuard (ถ้าจะใช้ tunnel)
 
 ### 5. รัน guest script แบบ admin
 ```powershell
@@ -53,9 +52,14 @@ powershell -ExecutionPolicy Bypass -File vm-hide-guest.ps1
 จะปิด VMware services, ลบ registry branding, เปลี่ยนชื่อ device ที่มีคำว่า
 "VMware" — reboot 1 รอบ
 
-### 6. ใช้งาน
-- เปิด DarkStorySessions.exe ใน guest — ตั้งค่าแยกจาก host อิสระ
-- สุ่ม MAC ใหม่ในการ์ดจอ (OUI จะเป็นลายที่ host script ตั้งไว้แล้ว)
+### 6. ใช้งาน — auto ทั้งหมดจากหน้า host
+- ใน guest: เปิดโปรแกรมด้วย **`vm\run-remote.bat`** (bind 0.0.0.0 + เปิด
+  firewall เอง) — host จะเห็น IP + fingerprint + จำนวนจอของ guest อัตโนมัติ
+- บน host: ตาราง "เครื่องเสมือน" จะขึ้นปุ่ม **"หน้าควบคุม"** ของ VM นั้น →
+  กดเปิดหน้าจัดการของ guest แล้วเปิดเกม/ตั้งค่าได้เหมือนหน้า host ทุกอย่าง
+- ถ้า VM ใช้ bridged แล้วหา IP ไม่เจอ → ใส่ IP ของ guest เองในคอลัมน์
+  MAC/IP (จำไว้ถาวร)
+- สุ่ม MAC ใหม่ในการ์ดจอ (OUI จะเป็นลายที่ patch ตั้งไว้แล้ว)
 - ถ้าอยากให้ public IP ของ VM ต่างจาก host → ติดตั้ง WireGuard ใน guest
   → เพิ่ม tunnel ในหน้า "เครือข่ายของเครื่อง" → bind จอเข้า tunnel
 

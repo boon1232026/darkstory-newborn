@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math/rand"
 	"net"
 	"os"
 	"os/exec"
@@ -604,8 +605,49 @@ func (w *winBackend) FindVMRun() string {
 
 var vmxLine = regexp.MustCompile(`vmlist\d+\.config\s*=\s*"([^"]+\.vmx)"`)
 
+func vmxGet(raw, key string) string {
+	re := regexp.MustCompile(`(?im)^\s*` + regexp.QuoteMeta(key) + `\s*=\s*"([^"]*)"`)
+	if m := re.FindStringSubmatch(raw); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// guestMAC reads the VM's primary NIC MAC from its .vmx.
+func guestMAC(vmxPath string) string {
+	data, err := os.ReadFile(vmxPath)
+	if err != nil {
+		return ""
+	}
+	raw := string(data)
+	if m := vmxGet(raw, "ethernet0.generatedAddress"); m != "" {
+		return m
+	}
+	return vmxGet(raw, "ethernet0.address")
+}
+
+// dhcpLeases maps MAC -> IPv4 from VMware's NAT DHCP lease file.
+func dhcpLeases() map[string]string {
+	out := map[string]string{}
+	for _, p := range []string{
+		`C:\ProgramData\VMware\vmnetdhcp.leases`,
+		filepath.Join(os.Getenv("ALLUSERSPROFILE"), "VMware", "vmnetdhcp.leases"),
+	} {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		re := regexp.MustCompile(`(?s)lease\s+(\d+\.\d+\.\d+\.\d+)\s*\{[^}]*hardware\s+ethernet\s+([0-9a-fA-F:]+)`)
+		for _, m := range re.FindAllStringSubmatch(string(data), -1) {
+			out[strings.ToUpper(m[2])] = m[1]
+		}
+	}
+	return out
+}
+
 // VMs lists VMs registered in the VMware Workstation inventory and marks
-// which are running (via vmrun list).
+// which are running (via vmrun list), their NIC MAC, guest IP (from the
+// NAT DHCP leases) and whether the .vmx has been patched already.
 func (w *winBackend) VMs() ([]VMInfo, error) {
 	out := []VMInfo{}
 	inv := filepath.Join(os.Getenv("APPDATA"), "VMware", "inventory.vmls")
@@ -614,8 +656,14 @@ func (w *winBackend) VMs() ([]VMInfo, error) {
 			p := m[1]
 			out = append(out, VMInfo{
 				Name: strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)),
-				Path: p,
+				Path: p, MAC: guestMAC(p), Hidden: vmIsHidden(p),
 			})
+		}
+	}
+	leases := dhcpLeases()
+	for i := range out {
+		if out[i].MAC != "" {
+			out[i].GuestIP = leases[strings.ToUpper(out[i].MAC)]
 		}
 	}
 	if vr := w.FindVMRun(); vr != "" {
@@ -633,6 +681,86 @@ func (w *winBackend) VMs() ([]VMInfo, error) {
 		}
 	}
 	return out, nil
+}
+
+var hideVMXKeys = []struct{ key, val string }{
+	{"hypervisor.cpuid.v0", `"FALSE"`},
+	{"monitor_control.restrict_backdoor", `"TRUE"`},
+	{"isolation.tools.getPtrLocation.disable", `"TRUE"`},
+	{"isolation.tools.setPtrLocation.disable", `"TRUE"`},
+	{"isolation.tools.setVersion.disable", `"TRUE"`},
+	{"isolation.tools.getVersion.disable", `"TRUE"`},
+	{"isolation.tools.setPriorPointer.disable", `"TRUE"`},
+	{"mks.gl.allowBlacklistedDrivers", `"TRUE"`},
+	{"ethernet0.checkMACAddress", `"FALSE"`},
+	{"scsi0:0.vendorID", `"INTEL"`},
+	{"scsi0:0.productID", `"SSD 660P SERIES"`},
+	{"sata0:0.vendorID", `"INTEL"`},
+	{"sata0:0.productID", `"SSD 660P SERIES"`},
+	{"nvme0:0.vendorID", `"INTEL"`},
+	{"nvme0:0.productID", `"SSD 660P SERIES"`},
+}
+
+// vmIsHidden reports whether the .vmx already carries the hide patch.
+func vmIsHidden(vmxPath string) bool {
+	data, err := os.ReadFile(vmxPath)
+	return err == nil && strings.Contains(string(data), `hypervisor.cpuid.v0`)
+}
+
+var vmwareOUI = regexp.MustCompile(`(?i)^(00:0C:29|00:50:56|00:05:69|52:54:00)`)
+
+func randomRealMAC() string {
+	ouis := []string{"3C:52:82", "F4:8C:50", "00:E0:4C", "AC:22:0B", "A8:A1:59", "D8:CB:8A"}
+	return fmt.Sprintf("%s:%02X:%02X:%02X", ouis[rand.Intn(len(ouis))],
+		rand.Intn(256), rand.Intn(256), rand.Intn(256))
+}
+
+// HideVM applies the anti-detection .vmx patch (same as vm-hide-host.ps1).
+// The VM should be powered off; the caller (handleVMHide) stops it first.
+// SMBIOS.reflectHost is intentionally left alone so the guest keeps its own
+// fingerprint.
+func (w *winBackend) HideVM(vmxPath string) error {
+	data, err := os.ReadFile(vmxPath)
+	if err != nil {
+		return err
+	}
+	raw := string(data)
+	set := func(key, val string) {
+		re := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(key) + `\s*=.*$`)
+		if re.MatchString(raw) {
+			raw = re.ReplaceAllString(raw, key+" = "+val)
+		} else {
+			raw += "\n" + key + " = " + val
+		}
+	}
+	for _, kv := range hideVMXKeys {
+		set(kv.key, kv.val)
+	}
+	// MAC must not carry a VMware OUI
+	mac := vmxGet(raw, "ethernet0.generatedAddress")
+	if mac == "" {
+		mac = vmxGet(raw, "ethernet0.address")
+	}
+	if mac == "" || vmwareOUI.MatchString(mac) {
+		set("ethernet0.generatedAddress", "") // clears it
+		set("ethernet0.addressType", `"static"`)
+		set("ethernet0.address", `"`+randomRealMAC()+`"`)
+	}
+	return os.WriteFile(vmxPath, []byte(raw), 0644)
+}
+
+// OpenFirewallPort adds an inbound allow rule so the monitor page is
+// reachable from the LAN (needed for the guest's remote UI).
+func (w *winBackend) OpenFirewallPort(port int) error {
+	name := fmt.Sprintf("DarkStorySessions %d", port)
+	cmd := exec.Command("netsh", "advfirewall", "firewall", "add", "rule",
+		"name="+name, "dir=in", "action=allow", "protocol=TCP",
+		fmt.Sprintf("localport=%d", port))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("firewall rule: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // VMControl starts/stops a VM headlessly through vmrun.

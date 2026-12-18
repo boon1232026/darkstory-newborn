@@ -93,9 +93,15 @@ type SlotConfig struct {
 
 // VMInfo describes a VMware Workstation VM known to this machine.
 type VMInfo struct {
-	Name    string `json:"name"`
-	Path    string `json:"path"` // .vmx path
-	Running bool   `json:"running"`
+	Name        string `json:"name"`
+	Path        string `json:"path"` // .vmx path
+	Running     bool   `json:"running"`
+	MAC         string `json:"mac"`     // guest NIC MAC from .vmx
+	GuestIP     string `json:"guestIP"` // discovered or manually set
+	Hidden      bool   `json:"hidden"`  // .vmx already patched by vm-hide
+	Online      bool   `json:"online"`  // guest monitor reachable
+	Fingerprint string `json:"guestFp"` // guest machine fingerprint (remote)
+	Games       int    `json:"games"`   // game windows running in the guest
 }
 
 // IdentitySnapshot captures the registry machine-identity values so they can
@@ -146,9 +152,11 @@ type Backend interface {
 	SetAdapterState(guid string, up bool) error // enable/disable adapter
 	AddTunnel(confPath string) (string, error)  // WireGuard tunnel from .conf
 	RemoveTunnel(name string) (string, error)
-	VMs() ([]VMInfo, error)              // registered VMware VMs + running state
+	VMs() ([]VMInfo, error)              // registered VMs + state + guest IPs
 	VMControl(path, action string) error // "start" | "stop" via vmrun
+	HideVM(path string) error            // patch .vmx to hide virtualization
 	FindVMRun() string                   // path to vmrun.exe, "" if missing
+	OpenFirewallPort(port int) error     // allow inbound TCP (remote monitor)
 	OpenSystemPage(page string) error    // "proxy" | "adapters"
 	FindForceBindIP() string
 	FindWireGuard() string // path to wireguard.exe, "" if missing

@@ -195,8 +195,9 @@ func (d *demoBackend) RemoveTunnel(name string) (string, error) {
 }
 
 var demoVMs = []VMInfo{
-	{Name: "DSVM1", Path: `D:\VMs\DSVM1\DSVM1.vmx`, Running: true},
-	{Name: "DSVM2", Path: `D:\VMs\DSVM2\DSVM2.vmx`, Running: false},
+	{Name: "DSVM1", Path: `D:\VMs\DSVM1\DSVM1.vmx`, Running: true, MAC: "3C:52:82:11:22:33",
+		GuestIP: "192.168.88.101", Hidden: true},
+	{Name: "DSVM2", Path: `D:\VMs\DSVM2\DSVM2.vmx`, Running: false, MAC: "F4:8C:50:44:55:66"},
 }
 
 func (d *demoBackend) FindVMRun() string {
@@ -209,11 +210,26 @@ func (d *demoBackend) VMControl(path, action string) error {
 	for i := range demoVMs {
 		if demoVMs[i].Path == path {
 			demoVMs[i].Running = action == "start"
+			if action == "start" && demoVMs[i].GuestIP == "" {
+				demoVMs[i].GuestIP = fmt.Sprintf("192.168.88.%d", 100+i)
+			}
 			return nil
 		}
 	}
 	return fmt.Errorf("vm %s not found", path)
 }
+
+func (d *demoBackend) HideVM(path string) error {
+	for i := range demoVMs {
+		if demoVMs[i].Path == path {
+			demoVMs[i].Hidden = true
+			return nil
+		}
+	}
+	return fmt.Errorf("vm %s not found", path)
+}
+
+func (d *demoBackend) OpenFirewallPort(port int) error { return nil }
 
 func (d *demoBackend) FindForceBindIP() string { return "" }
 

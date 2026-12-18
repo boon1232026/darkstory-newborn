@@ -164,7 +164,60 @@ func status() Status {
 		Fingerprint: backend.Fingerprint(),
 	}
 	st.VMs, _ = backend.VMs()
+	probeGuests(st.VMs)
 	return st
+}
+
+// vmIPs maps .vmx path -> manually entered guest IP (bridged setups where
+// the DHCP lease table has no record).
+var vmIPs = map[string]string{}
+
+func loadVMIPs() {
+	data, err := os.ReadFile("vm-ips.json")
+	if err == nil {
+		_ = json.Unmarshal(data, &vmIPs)
+	}
+}
+
+func saveVMIPs() {
+	data, _ := json.MarshalIndent(vmIPs, "", "  ")
+	_ = os.WriteFile("vm-ips.json", data, 0644)
+}
+
+// probeGuests asks each running VM's monitor (if reachable) for its own
+// status, so the host page can show the guest fingerprint + window count.
+func probeGuests(vms []VMInfo) {
+	var wg sync.WaitGroup
+	for i := range vms {
+		v := &vms[i]
+		if ip := vmIPs[v.Path]; ip != "" {
+			v.GuestIP = ip // manual override wins over lease discovery
+		}
+		if !v.Running || v.GuestIP == "" {
+			continue
+		}
+		wg.Add(1)
+		go func(v *VMInfo) {
+			defer wg.Done()
+			c := &http.Client{Timeout: 1200 * time.Millisecond}
+			r, err := c.Get("http://" + v.GuestIP + ":47190/api/status")
+			if err != nil {
+				return
+			}
+			defer r.Body.Close()
+			var rem struct {
+				Fingerprint string `json:"fingerprint"`
+				Procs       []Proc `json:"procs"`
+			}
+			if json.NewDecoder(r.Body).Decode(&rem) != nil {
+				return
+			}
+			v.Online = true
+			v.Fingerprint = rem.Fingerprint
+			v.Games = len(rem.Procs)
+		}(v)
+	}
+	wg.Wait()
 }
 
 // ---------- HTTP ----------
@@ -462,6 +515,67 @@ func handleVM(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, "vm "+req.Action+" requested")
 }
 
+// handleVMHide stops the VM if needed, patches its .vmx for hiding, then
+// restarts it if it was running — one click in the UI does everything.
+func handleVMHide(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Path == "" {
+		apiFail(w, "bad request")
+		return
+	}
+	if !backend.IsAdmin() {
+		apiFail(w, "Administrator required")
+		return
+	}
+	vms, _ := backend.VMs()
+	wasRunning := false
+	for _, v := range vms {
+		if v.Path == req.Path {
+			wasRunning = v.Running
+		}
+	}
+	if wasRunning {
+		if err := backend.VMControl(req.Path, "stop"); err != nil {
+			apiFail(w, "stop before hide failed: "+err.Error())
+			return
+		}
+		time.Sleep(4 * time.Second)
+	}
+	if err := backend.HideVM(req.Path); err != nil {
+		apiFail(w, err.Error())
+		return
+	}
+	logEvent("VM %s hidden (.vmx patched)", filepath.Base(req.Path))
+	if wasRunning {
+		_ = backend.VMControl(req.Path, "start")
+		logEvent("VM %s restarted", filepath.Base(req.Path))
+	}
+	apiOK(w, "vm hidden")
+}
+
+// handleVMIP saves a manually entered guest IP for bridged setups.
+func handleVMIP(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+		IP   string `json:"ip"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Path == "" {
+		apiFail(w, "bad request")
+		return
+	}
+	mu.Lock()
+	if req.IP == "" {
+		delete(vmIPs, req.Path)
+	} else {
+		vmIPs[req.Path] = req.IP
+	}
+	mu.Unlock()
+	saveVMIPs()
+	apiOK(w, "saved")
+}
+
 func handleProxy(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Server  string `json:"server"`
@@ -594,6 +708,7 @@ func main() {
 	}
 	setSlotNames(backend.DetectSlots())
 	slots = loadSlots()
+	loadVMIPs()
 	go sampler()
 
 	mux := http.NewServeMux()
@@ -615,20 +730,38 @@ func main() {
 	mux.HandleFunc("/api/adapter", handleAdapter)
 	mux.HandleFunc("/api/tunnel", handleTunnel)
 	mux.HandleFunc("/api/vm", handleVM)
+	mux.HandleFunc("/api/vm/hide", handleVMHide)
+	mux.HandleFunc("/api/vmip", handleVMIP)
 	mux.HandleFunc("/api/proxy", handleProxy)
 	mux.HandleFunc("/api/elevate", handleElevate)
 	mux.HandleFunc("/api/createslot", handleCreateSlot)
 	mux.HandleFunc("/api/syspage", handleSysPage)
 
-	ln, err := net.Listen("tcp", "127.0.0.1:47190")
+	// DS_BIND=0.0.0.0 makes the monitor reachable from the LAN so the host
+	// can show + control a guest VM's sessions. Firewall opens automatically.
+	bind := os.Getenv("DS_BIND")
+	if bind == "" {
+		bind = "127.0.0.1"
+	}
+	ln, err := net.Listen("tcp", bind+":47190")
 	if err != nil {
-		ln, err = net.Listen("tcp", "127.0.0.1:0")
+		ln, err = net.Listen("tcp", bind+":0")
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 	}
+	if bind != "127.0.0.1" && bind != "::1" {
+		if err := backend.OpenFirewallPort(47190); err != nil {
+			logEvent("firewall rule: %s", err)
+		} else {
+			logEvent("firewall opened for remote monitor (port 47190)")
+		}
+	}
 	url := "http://" + ln.Addr().String()
+	if bind == "0.0.0.0" {
+		url = "http://127.0.0.1:47190" // open local page even when bound to all
+	}
 	fmt.Printf("DarkStory Sessions  /  %s  (%s mode)\n", url, backend.Platform())
 	logEvent("monitor started  /  %s", url)
 	if len(os.Args) < 2 || os.Args[1] != "-no-browser" {
