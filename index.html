@@ -127,7 +127,21 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
   <div id="wgList" style="margin-top:4px"></div>
 </div>
 
-<div class="panel-title">เครื่องเสมือน (VMware) — แต่ละ VM = fingerprint แยก = เพิ่มได้อีก 2 จอ/ตัว</div>
+<div class="panel-title">เครื่องเสมือน (VMware) — แต่ละ VM = fingerprint แยก = เพิ่มได้อีก 2 จอ/ตัว
+  <span style="float:right"><button onclick="toggleNewVM()">+ สร้าง VM เปล่า</button></span></div>
+<div class="card" id="newVMBox" style="display:none">
+  <div class="row">
+    <input id="nvm-name" placeholder="ชื่อ VM เช่น DSVM1" style="width:120px">
+    <input id="nvm-iso" placeholder="พาธ ISO วินโดวส์ เช่น D:\iso\win10.iso" style="flex:1;min-width:200px">
+    <label class="cb">RAM <input type="number" id="nvm-ram" value="8192" min="2048" max="32768" style="width:70px"> MB</label>
+    <label class="cb">CPU <input type="number" id="nvm-cpu" value="4" min="1" max="16" style="width:50px"></label>
+    <label class="cb">Disk <input type="number" id="nvm-disk" value="80" min="20" max="500" style="width:60px"> GB</label>
+    <button onclick="createVM()">สร้าง</button>
+    <span class="hint" id="nvmMsg" style="margin-top:0"></span>
+  </div>
+  <div class="hint" style="margin-top:6px">สร้างเสร็จ → กด <b>เปิด</b> แล้วลง Windows ใน VM (mount ISO ไว้ให้แล้ว) →
+    ลงเสร็จกด <b>ซ่อน VM</b> → ใน guest รัน vm-hide-guest.ps1 → เปิดโปรแกรมด้วย run-remote.bat</div>
+</div>
 <div class="card" style="padding:0; overflow:auto">
 <table><thead><tr>
   <th>VM</th><th>MAC / IP ของ guest</th><th>ซ่อนแล้ว</th><th>สถานะ</th><th>จอเกม</th><th></th>
@@ -286,6 +300,15 @@ function vmSetIP(path, name){
   post('/api/vmip',{path,ip});
 }
 function openGuest(ip){ window.open('http://'+ip+':47190','_blank'); }
+function toggleNewVM(){
+  const b=$('#newVMBox'); b.style.display=b.style.display==='none'?'':'none';
+}
+function createVM(){
+  const name=$('#nvm-name').value.trim(), iso=$('#nvm-iso').value.trim();
+  if(!name||!iso){ $('#nvmMsg').textContent='ใส่ชื่อ VM + พาธ ISO ก่อน'; return; }
+  post('/api/vm/create',{name,iso,ramMB:+$('#nvm-ram').value||8192,
+    cpus:+$('#nvm-cpu').value||4,diskGB:+$('#nvm-disk').value||80}, $('#nvmMsg'));
+}
 function sysPage(p){ post('/api/syspage',{page:p}); }
 function elevate(){ post('/api/elevate',{}); }
 function addSlot(){

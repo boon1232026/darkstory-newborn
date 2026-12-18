@@ -219,6 +219,14 @@ func (d *demoBackend) VMControl(path, action string) error {
 	return fmt.Errorf("vm %s not found", path)
 }
 
+func (d *demoBackend) CreateVM(spec VMSpec) (string, error) {
+	demoVMs = append(demoVMs, VMInfo{
+		Name: spec.Name, Path: `D:\VMs\` + spec.Name + `\` + spec.Name + `.vmx`,
+		MAC: fmt.Sprintf("3C:52:82:AA:%02X:%02X", len(demoVMs), len(demoVMs)+7),
+	})
+	return spec.Name + " created (demo)", nil
+}
+
 func (d *demoBackend) HideVM(path string) error {
 	for i := range demoVMs {
 		if demoVMs[i].Path == path {

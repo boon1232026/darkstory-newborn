@@ -104,6 +104,16 @@ type VMInfo struct {
 	Games       int    `json:"games"`   // game windows running in the guest
 }
 
+// VMSpec is a request to create a blank VM ready for OS install.
+type VMSpec struct {
+	Name   string `json:"name"`
+	ISO    string `json:"iso"` // Windows installer ISO path
+	Dir    string `json:"dir"` // folder for the VM; "" = Documents\Virtual Machines
+	RAMMB  int    `json:"ramMB"`
+	CPUs   int    `json:"cpus"`
+	DiskGB int    `json:"diskGB"`
+}
+
 // IdentitySnapshot captures the registry machine-identity values so they can
 // be restored after a launch window.
 type IdentitySnapshot struct {
@@ -152,12 +162,13 @@ type Backend interface {
 	SetAdapterState(guid string, up bool) error // enable/disable adapter
 	AddTunnel(confPath string) (string, error)  // WireGuard tunnel from .conf
 	RemoveTunnel(name string) (string, error)
-	VMs() ([]VMInfo, error)              // registered VMs + state + guest IPs
-	VMControl(path, action string) error // "start" | "stop" via vmrun
-	HideVM(path string) error            // patch .vmx to hide virtualization
-	FindVMRun() string                   // path to vmrun.exe, "" if missing
-	OpenFirewallPort(port int) error     // allow inbound TCP (remote monitor)
-	OpenSystemPage(page string) error    // "proxy" | "adapters"
+	VMs() ([]VMInfo, error)               // registered VMs + state + guest IPs
+	VMControl(path, action string) error  // "start" | "stop" via vmrun
+	CreateVM(spec VMSpec) (string, error) // blank VM: .vmx + disk + ISO + register
+	HideVM(path string) error             // patch .vmx to hide virtualization
+	FindVMRun() string                    // path to vmrun.exe, "" if missing
+	OpenFirewallPort(port int) error      // allow inbound TCP (remote monitor)
+	OpenSystemPage(page string) error     // "proxy" | "adapters"
 	FindForceBindIP() string
 	FindWireGuard() string // path to wireguard.exe, "" if missing
 	DetectSlots() []string

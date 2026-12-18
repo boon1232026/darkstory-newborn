@@ -555,6 +555,25 @@ func handleVMHide(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, "vm hidden")
 }
 
+func handleVMCreate(w http.ResponseWriter, r *http.Request) {
+	var spec VMSpec
+	if json.NewDecoder(r.Body).Decode(&spec) != nil || spec.Name == "" {
+		apiFail(w, "bad request")
+		return
+	}
+	if !backend.IsAdmin() {
+		apiFail(w, "Administrator required")
+		return
+	}
+	msg, err := backend.CreateVM(spec)
+	if err != nil {
+		apiFail(w, err.Error())
+		return
+	}
+	logEvent("%s", msg)
+	apiOK(w, msg)
+}
+
 // handleVMIP saves a manually entered guest IP for bridged setups.
 func handleVMIP(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -731,6 +750,7 @@ func main() {
 	mux.HandleFunc("/api/tunnel", handleTunnel)
 	mux.HandleFunc("/api/vm", handleVM)
 	mux.HandleFunc("/api/vm/hide", handleVMHide)
+	mux.HandleFunc("/api/vm/create", handleVMCreate)
 	mux.HandleFunc("/api/vmip", handleVMIP)
 	mux.HandleFunc("/api/proxy", handleProxy)
 	mux.HandleFunc("/api/elevate", handleElevate)

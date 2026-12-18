@@ -763,6 +763,164 @@ func (w *winBackend) OpenFirewallPort(port int) error {
 	return nil
 }
 
+// findVdiskManager locates vmware-vdiskmanager.exe (ships with Workstation,
+// sits next to vmrun.exe).
+func findVdiskManager() string {
+	if vr := (&winBackend{}).FindVMRun(); vr != "" {
+		p := filepath.Join(filepath.Dir(vr), "vmware-vdiskmanager.exe")
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	if p, err := exec.LookPath("vmware-vdiskmanager.exe"); err == nil {
+		return p
+	}
+	return ""
+}
+
+// writeBlankVMDK creates a growable virtual disk. Prefers
+// vmware-vdiskmanager; falls back to a monolithic-flat descriptor plus a
+// lazily-allocated extent made with fsutil (instant on NTFS).
+func writeBlankVMDK(vmdkPath string, diskGB int) error {
+	if vdm := findVdiskManager(); vdm != "" {
+		out, err := exec.Command(vdm, "-c", "-s", fmt.Sprintf("%dGB", diskGB),
+			"-a", "lsilogic", "-t", "0", vmdkPath).CombinedOutput()
+		if err == nil {
+			return nil
+		} else {
+			return fmt.Errorf("vdiskmanager: %s", strings.TrimSpace(string(out)))
+		}
+	}
+	// fallback: monolithicFlat + fsutil-created extent
+	base := strings.TrimSuffix(vmdkPath, filepath.Ext(vmdkPath))
+	flat := base + "-flat.vmdk"
+	sectors := int64(diskGB) * 1024 * 1024 * 1024 / 512
+	cylinders := sectors / (255 * 63)
+	desc := fmt.Sprintf(`# Disk DescriptorFile
+version=1
+CID=fffffffe
+parentCID=ffffffff
+createType="monolithicFlat"
+
+# Extent description
+RW %d FLAT "%s" 0
+
+# The Disk Data Base
+#DDB
+ddb.virtualHWVersion = "19"
+ddb.adapterType = "lsilogic"
+ddb.geometry.cylinders = "%d"
+ddb.geometry.heads = "255"
+ddb.geometry.sectors = "63"
+`, sectors, filepath.Base(flat), cylinders)
+	if err := os.WriteFile(vmdkPath, []byte(desc), 0644); err != nil {
+		return err
+	}
+	out, err := exec.Command("fsutil", "file", "createnew", flat,
+		fmt.Sprintf("%d", sectors*512)).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("fsutil: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// registerVM adds the .vmx to the Workstation inventory so it shows up in
+// the library (and our VM table).
+func registerVM(vmxPath, name string) {
+	dir := filepath.Join(os.Getenv("APPDATA"), "VMware")
+	inv := filepath.Join(dir, "inventory.vmls")
+	_ = os.MkdirAll(dir, 0755)
+	raw, _ := os.ReadFile(inv)
+	txt := string(raw)
+	if strings.Contains(txt, vmxPath) {
+		return
+	}
+	max := 0
+	for _, m := range regexp.MustCompile(`vmlist(\d+)\.`).FindAllStringSubmatch(txt, -1) {
+		if n, _ := strconv.Atoi(m[1]); n > max {
+			max = n
+		}
+	}
+	n := max + 1
+	txt += fmt.Sprintf(`
+vmlist%d.config = "%s"
+vmlist%d.DisplayName = "%s"
+vmlist%d.ItemID = "%d"
+vmlist%d.Index = "%d"
+vmlist%d.Policy = "vm.user"
+`, n, vmxPath, n, name, n, n, n, n)
+	_ = os.WriteFile(inv, []byte(txt), 0644)
+}
+
+var vmxTmpl = `.encoding = "windows-1252"
+config.version = "8"
+virtualHW.version = "19"
+displayName = "%s"
+guestOS = "windows9-64"
+memsize = "%d"
+numvcpus = "%d"
+sata0.present = "TRUE"
+sata0:0.present = "TRUE"
+sata0:0.fileName = "%s"
+sata0:0.deviceType = "disk"
+sata0:1.present = "TRUE"
+sata0:1.fileName = "%s"
+sata0:1.deviceType = "cdrom-image"
+sata0:1.startConnected = "TRUE"
+ethernet0.present = "TRUE"
+ethernet0.virtualDev = "e1000e"
+ethernet0.networkType = "nat"
+ethernet0.addressType = "generated"
+usb.present = "TRUE"
+ehci.present = "TRUE"
+sound.present = "TRUE"
+sound.virtualDev = "hdaudio"
+floppy0.present = "FALSE"
+mks.enable3d = "TRUE"
+svga.graphicsMemoryKB = "1048576"
+`
+
+// CreateVM builds a blank VM: folder + .vmx + blank disk + ISO attached +
+// inventory registration. The user then starts it and installs Windows.
+func (w *winBackend) CreateVM(spec VMSpec) (string, error) {
+	if spec.Name == "" || !regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(spec.Name) {
+		return "", fmt.Errorf("ชื่อ VM ใช้ได้แค่ a-z 0-9 _ -")
+	}
+	if spec.RAMMB <= 0 {
+		spec.RAMMB = 8192
+	}
+	if spec.CPUs <= 0 {
+		spec.CPUs = 4
+	}
+	if spec.DiskGB <= 0 {
+		spec.DiskGB = 80
+	}
+	if _, err := os.Stat(spec.ISO); err != nil {
+		return "", fmt.Errorf("ไม่พบไฟล์ ISO: %s", spec.ISO)
+	}
+	dir := spec.Dir
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = filepath.Join(home, "Documents", "Virtual Machines", spec.Name)
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	vmdk := filepath.Join(dir, spec.Name+".vmdk")
+	if err := writeBlankVMDK(vmdk, spec.DiskGB); err != nil {
+		return "", err
+	}
+	vmx := filepath.Join(dir, spec.Name+".vmx")
+	content := fmt.Sprintf(vmxTmpl, spec.Name, spec.RAMMB, spec.CPUs,
+		filepath.Base(vmdk), spec.ISO)
+	if err := os.WriteFile(vmx, []byte(content), 0644); err != nil {
+		return "", err
+	}
+	registerVM(vmx, spec.Name)
+	return spec.Name + " created at " + dir +
+		" - press เปิด and install Windows, then ซ่อน VM before first login", nil
+}
+
 // VMControl starts/stops a VM headlessly through vmrun.
 func (w *winBackend) VMControl(path, action string) error {
 	vr := w.FindVMRun()
