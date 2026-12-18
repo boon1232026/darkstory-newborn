@@ -28,8 +28,18 @@ input[type=number] { background:var(--panel2); color:var(--text); border:1px sol
 select { background:var(--panel2); color:var(--text); border:1px solid var(--line);
          border-radius:4px; padding:5px 8px; font:inherit; max-width:100%; }
 label.cb { display:inline-flex; gap:5px; align-items:center; color:var(--text); white-space:nowrap; }
-.grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
-@media (max-width:980px){ .grid{grid-template-columns:1fr;} }
+.grid { display:grid; grid-template-columns:1fr; gap:14px; }
+.tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:0; }
+.tab { padding:9px 20px; border:1px solid var(--line); border-bottom:none;
+       border-radius:8px 8px 0 0; background:var(--panel2); color:var(--dim);
+       cursor:pointer; font-weight:600; font-size:14px; user-select:none; }
+.tab:hover { color:var(--text); }
+.tab.active { color:var(--mint); background:var(--panel); border-color:var(--mint); }
+.tab .dot { display:inline-block; width:8px; height:8px; border-radius:50%;
+            background:var(--line); margin-right:7px; }
+.tab .dot.on { background:var(--mint); box-shadow:0 0 6px var(--mint); }
+.tab .mini { font-weight:400; font-size:11px; margin-left:8px; color:var(--dim); }
+#slotCards .card { border-radius:0 8px 8px 8px; }
 .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
 .card h2 { margin:0 0 10px; font-size:15px; color:var(--mint); }
 .card h2 .state { font-size:12px; color:var(--dim); font-weight:400; margin-left:10px; }
@@ -70,6 +80,7 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
   <button onclick="sysPage('adapters')">หน้าการ์ดเน็ต Windows</button>
 </div>
 
+<div class="tabs" id="slotTabs"></div>
 <div class="grid" id="slotCards"></div>
 
 <div class="panel-title">PROCESS เกม &nbsp;/&nbsp; อัปเดตทุก 2 วินาที</div>
@@ -105,6 +116,7 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
 <script>
 const $ = s => document.querySelector(s);
 let adapters = [], slots = {};
+let activeSlot = localStorage.getItem('activeSlot') || '';
 
 async function api(path, body) {
   const r = await fetch(path, body ? {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)} : {});
@@ -232,15 +244,29 @@ function render(j){
   adapters = j.adapters||[]; slots = j.slots||{};
 
   const names=Object.keys(slots).sort(slotSort);
+  if(!names.includes(activeSlot)) activeSlot = names[0]||'';
   const cards=$('#slotCards');
+  const tabs=$('#slotTabs');
   for(const s of names){
     if(!document.getElementById('card-'+s))
       cards.insertAdjacentHTML('beforeend',cardHTML(s));
+    if(!document.getElementById('tab-'+s)){
+      const t=document.createElement('div');
+      t.className='tab'; t.id='tab-'+s;
+      t.onclick=()=>{ activeSlot=s; localStorage.setItem('activeSlot',s); refresh(); };
+      tabs.appendChild(t);
+    }
   }
   const bySlot={};
   for(const p of (j.procs||[])) (bySlot[p.slot]=bySlot[p.slot]||[]).push(p);
   for(const s of names){
     const ps = bySlot[s]||[];
+    const running = ps.length>0;
+    const tab=$('#tab-'+s);
+    tab.innerHTML=`<span class="dot ${running?'on':''}"></span>${s}`+
+      (running?`<span class="mini">${(ps[0].cpu!=null?ps[0].cpu.toFixed(0)+'%':'--')}</span>`:'');
+    tab.className='tab'+(s===activeSlot?' active':'');
+    document.getElementById('card-'+s).style.display = (s===activeSlot)?'':'none';
     $('#st-'+s).textContent = ps.length
       ? ps.map(p=>`PID ${p.pid} · ${p.cpu!=null?p.cpu.toFixed(1)+'%':'--'} · ${p.memMB.toFixed(0)} MiB · ${p.uptime}`).join('  |  ')
       : 'ยังไม่เปิดเกม';
