@@ -81,12 +81,37 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
   <span class="spacer"></span>
   <button id="btnElevate" style="display:none">เปิดใหม่ด้วยสิทธิ์ admin</button>
   <button onclick="addSlot()">+ เพิ่มจอ</button>
-  <button onclick="sysPage('proxy')">หน้า Proxy ของ Windows</button>
-  <button onclick="sysPage('adapters')">หน้าการ์ดเน็ต Windows</button>
+  <button id="btnNet" onclick="toggleNet()">เครือข่ายของเครื่อง ▾</button>
 </div>
 
 <div class="tabs" id="slotTabs"></div>
 <div class="grid" id="slotCards"></div>
+
+<div id="netPanel" style="display:none">
+<div class="dashboard" style="margin-top:6px">
+<div class="col">
+<div class="panel-title" style="margin-top:0">การ์ดเน็ตของเครื่อง — เปิด/ปิด adapter ได้จากตรงนี้ (ต้อง admin)
+  <span style="float:right"><button style="padding:2px 8px;font-size:11px" onclick="sysPage('adapters')">หน้า Windows</button></span></div>
+<div class="card" style="padding:0; overflow:auto">
+<table><thead><tr>
+  <th>Adapter</th><th>รายละเอียด</th><th>ลิงก์</th><th>MAC ปัจจุบัน</th><th>MAC ปลอม</th><th>IP addresses</th><th></th>
+</tr></thead><tbody id="adapters"></tbody></table></div>
+</div>
+<div class="col">
+<div class="panel-title" style="margin-top:0">PROXY ของ WINDOWS &nbsp;/&nbsp; ใช้ร่วมกันทั้ง user (WinINet)
+  <span style="float:right"><button style="padding:2px 8px;font-size:11px" onclick="sysPage('proxy')">หน้า Windows</button></span></div>
+<div class="card">
+  <div class="proxyinfo" id="proxyState">…</div>
+  <div class="row">
+    <input type="text" id="quickProxy" placeholder="host:port  (ใช้กับ Windows ทันที)" style="flex:1;min-width:230px;max-width:320px">
+    <button onclick="applyProxy()">ตั้งค่า proxy</button>
+    <button onclick="restoreProxy()">คืนค่าเดิม</button>
+  </div>
+  <div class="hint">เกมที่ใช้ raw socket อาจไม่ผ่าน HTTP proxy — ถ้าต้องการบังคับทุก traffic ให้ใช้ ForceBindIP หรือ proxifier</div>
+</div>
+</div>
+</div>
+</div>
 
 <div class="dashboard">
 <div class="col">
@@ -102,24 +127,6 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
 
 <div class="panel-title">เหตุการณ์ &nbsp;/&nbsp; เวลาเครื่อง</div>
 <div id="events"></div>
-</div>
-<div class="col">
-<div class="panel-title">การ์ดเน็ตของเครื่อง</div>
-<div class="card" style="padding:0; overflow:auto">
-<table><thead><tr>
-  <th>Adapter</th><th>รายละเอียด</th><th>ลิงก์</th><th>MAC ปัจจุบัน</th><th>MAC ปลอม</th><th>IP addresses</th>
-</tr></thead><tbody id="adapters"></tbody></table></div>
-
-<div class="panel-title">PROXY ของ WINDOWS &nbsp;/&nbsp; ใช้ร่วมกันทั้ง user (WinINet)</div>
-<div class="card">
-  <div class="proxyinfo" id="proxyState">…</div>
-  <div class="row">
-    <input type="text" id="quickProxy" placeholder="host:port  (ใช้กับ Windows ทันที)" style="flex:1;min-width:230px;max-width:320px">
-    <button onclick="applyProxy()">ตั้งค่า proxy</button>
-    <button onclick="restoreProxy()">คืนค่าเดิม</button>
-  </div>
-  <div class="hint">เกมที่ใช้ raw socket อาจไม่ผ่าน HTTP proxy — ถ้าต้องการบังคับทุก traffic ให้ใช้ ForceBindIP หรือ proxifier</div>
-</div>
 </div>
 </div>
 
@@ -221,6 +228,11 @@ async function resetMAC(slot){
   if(!confirm(`คืน MAC เดิมจากโรงงานให้ adapter ของจอ ${slot}?`)) return;
   post('/api/mac',{guid:guidOf(slot),mac:"",slot}, $('#msg-'+slot));
 }
+function toggleNet(){
+  const p=$('#netPanel'), open=p.style.display==='none';
+  p.style.display=open?'':'none';
+  $('#btnNet').textContent='เครือข่ายของเครื่อง '+(open?'▴':'▾');
+}
 function applyProxy(){ post('/api/proxy',{server:$('#quickProxy').value.trim()}); }
 function restoreProxy(){ post('/api/proxy',{restore:true}); }
 function sysPage(p){ post('/api/syspage',{page:p}); }
@@ -310,6 +322,7 @@ function render(j){
     <td class="mono">${a.mac||'--'}</td>
     <td class="mono">${a.spoofMAC||'<span class="dim">--</span>'}</td>
     <td class="mono">${(a.ips||[]).join(', ')||'--'}</td>
+    <td><button style="padding:2px 8px" onclick="post('/api/adapter',{guid:'${a.guid}',up:${!a.up}})">${a.up?'ปิด':'เปิด'}</button></td>
   </tr>`).join('');
 
   const px=j.proxy||{};

@@ -336,6 +336,31 @@ func handleMAC(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, msg)
 }
 
+func handleAdapter(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		GUID string `json:"guid"`
+		Up   bool   `json:"up"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.GUID == "" {
+		apiFail(w, "bad request")
+		return
+	}
+	if !backend.IsAdmin() {
+		apiFail(w, "Administrator required")
+		return
+	}
+	if err := backend.SetAdapterState(req.GUID, req.Up); err != nil {
+		apiFail(w, err.Error())
+		return
+	}
+	state := "disabled"
+	if req.Up {
+		state = "enabled"
+	}
+	logEvent("adapter %s", state)
+	apiOK(w, "adapter "+state)
+}
+
 func handleProxy(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Server  string `json:"server"`
@@ -486,6 +511,7 @@ func main() {
 	mux.HandleFunc("/api/stop", handleStop)
 	mux.HandleFunc("/api/slot", handleSlot)
 	mux.HandleFunc("/api/mac", handleMAC)
+	mux.HandleFunc("/api/adapter", handleAdapter)
 	mux.HandleFunc("/api/proxy", handleProxy)
 	mux.HandleFunc("/api/elevate", handleElevate)
 	mux.HandleFunc("/api/createslot", handleCreateSlot)

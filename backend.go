@@ -131,8 +131,9 @@ type Backend interface {
 	ReadProxy() ProxyState
 	ApplyProxy(server string) error
 	RestoreProxy(s ProxyState) error
-	SetAdapterMAC(guid, mac string) error // mac "" = restore hardware MAC
-	OpenSystemPage(page string) error     // "proxy" | "adapters"
+	SetAdapterMAC(guid, mac string) error       // mac "" = restore hardware MAC
+	SetAdapterState(guid string, up bool) error // enable/disable adapter
+	OpenSystemPage(page string) error           // "proxy" | "adapters"
 	FindForceBindIP() string
 	DetectSlots() []string
 	CreateSlot(name string) (string, error)

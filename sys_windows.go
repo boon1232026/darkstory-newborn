@@ -54,16 +54,16 @@ var (
 )
 
 type memCounters struct {
-	cb                          uint32
-	PageFaultCount              uint32
-	PeakWorkingSetSize          uintptr
-	WorkingSetSize              uintptr
-	QuotaPeakPagedPoolUsage     uintptr
-	QuotaPagedPoolUsage         uintptr
-	QuotaPeakNonPagedPoolUsage  uintptr
-	QuotaNonPagedPoolUsage      uintptr
-	PagefileUsage               uintptr
-	PeakPagefileUsage           uintptr
+	cb                         uint32
+	PageFaultCount             uint32
+	PeakWorkingSetSize         uintptr
+	WorkingSetSize             uintptr
+	QuotaPeakPagedPoolUsage    uintptr
+	QuotaPagedPoolUsage        uintptr
+	QuotaPeakNonPagedPoolUsage uintptr
+	QuotaNonPagedPoolUsage     uintptr
+	PagefileUsage              uintptr
+	PeakPagefileUsage          uintptr
 }
 
 type winBackend struct{}
@@ -134,8 +134,8 @@ func processImagePath(h windows.Handle) string {
 
 func (w *winBackend) Processes() ([]rawProc, error) {
 	targets := map[string]bool{
-		"darkstorymobile.exe":     true,
-		"darkstory newborn.exe":   true,
+		"darkstorymobile.exe":   true,
+		"darkstory newborn.exe": true,
 	}
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -400,6 +400,22 @@ func (w *winBackend) SetAdapterMAC(guid, mac string) error {
 	return fmt.Errorf("adapter %s not found in registry", guid)
 }
 
+// SetAdapterState enables/disables an adapter with netsh (admin required).
+func (w *winBackend) SetAdapterState(guid string, up bool) error {
+	name := guidToName(guid)
+	if name == "" {
+		return fmt.Errorf("adapter %s not found", guid)
+	}
+	state := "disable"
+	if up {
+		state = "enable"
+	}
+	if out := runNetsh(name, state); out != "" {
+		return fmt.Errorf("netsh %s: %s", state, out)
+	}
+	return nil
+}
+
 func runNetsh(name, state string) string {
 	cmd := exec.Command("netsh", "interface", "set", "interface",
 		"name="+name, "admin="+state)
@@ -610,8 +626,8 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 // hold period. Requires admin (HKLM).
 
 const (
-	cryptoKeyPath = `SOFTWARE\Microsoft\Cryptography`                     // MachineGuid
-	sqmKeyPath    = `SOFTWARE\Microsoft\SQMClient`                        // MachineId  {GUID}
+	cryptoKeyPath = `SOFTWARE\Microsoft\Cryptography`                                    // MachineGuid
+	sqmKeyPath    = `SOFTWARE\Microsoft\SQMClient`                                       // MachineId  {GUID}
 	hwProfKeyPath = `SYSTEM\CurrentControlSet\Control\IDConfigDB\Hardware Profiles\0001` // HwProfileGuid {GUID}
 )
 

@@ -150,6 +150,16 @@ func (d *demoBackend) SetAdapterMAC(guid, mac string) error {
 	return fmt.Errorf("adapter %s not found", guid)
 }
 
+func (d *demoBackend) SetAdapterState(guid string, up bool) error {
+	for i, a := range d.ads {
+		if a.GUID == guid {
+			d.ads[i].Up = up
+			return nil
+		}
+	}
+	return fmt.Errorf("adapter %s not found", guid)
+}
+
 func (d *demoBackend) OpenSystemPage(page string) error {
 	return fmt.Errorf("demo mode - Windows only")
 }
