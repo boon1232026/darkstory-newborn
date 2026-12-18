@@ -114,7 +114,7 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
 <div class="card">
   <div class="proxyinfo" id="proxyState">…</div>
   <div class="row">
-    <input type="text" id="quickProxy" placeholder="host:port  (ใช้กับ Windows ทันที)" style="width:230px">
+    <input type="text" id="quickProxy" placeholder="host:port  (ใช้กับ Windows ทันที)" style="flex:1;min-width:230px;max-width:320px">
     <button onclick="applyProxy()">ตั้งค่า proxy</button>
     <button onclick="restoreProxy()">คืนค่าเดิม</button>
   </div>
@@ -169,7 +169,7 @@ function cardHTML(slot) {
 
     <div class="sec">3. Proxy ของจอนี้ — ตั้งให้ Windows ชั่วคราวตอนเปิดเกม แล้วคืนค่าเดิมอัตโนมัติ</div>
     <div class="row"><span class="k">Proxy</span>
-      <input type="text" id="px-${slot}" placeholder="ip:port  (เว้นว่าง = ไม่ใช้)" style="width:180px" onchange="saveSlot('${slot}')">
+      <input type="text" id="px-${slot}" placeholder="ip:port  (เว้นว่าง = ไม่ใช้ proxy)" style="flex:1;min-width:210px" onchange="saveSlot('${slot}')">
       <label class="cb"><input type="checkbox" id="al-${slot}" checked onchange="saveSlot('${slot}')"> ใช้ตอนเปิดเกม</label>
       <label class="cb">ค้าง <input type="number" id="hd-${slot}" value="45" min="5" max="600" onchange="saveSlot('${slot}')"> วิ</label>
     </div>
