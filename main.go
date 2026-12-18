@@ -225,19 +225,8 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if proxySnap != nil || idSnap != nil {
-		go func(px *ProxyState, id *IdentitySnapshot, hold int, slot string) {
-			time.Sleep(time.Duration(hold) * time.Second)
-			if px != nil {
-				if err := backend.RestoreProxy(*px); err == nil {
-					logEvent("%s    Windows proxy restored", slot)
-				}
-			}
-			if id != nil {
-				if err := backend.RestoreIdentity(*id); err == nil {
-					logEvent("%s    machine identity restored", slot)
-				}
-			}
-		}(proxySnap, idSnap, cfg.HoldSec, req.Slot)
+		go watchLaunchRestore(req.Slot, proxySnap, cfg.Proxy, idSnap,
+			cfg.MachineID, cfg.HoldSec, cfg.HoldUntilExit)
 	}
 	msg, err := backend.OpenGame(req.Slot, *cfg)
 	if err != nil {
@@ -246,6 +235,62 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	logEvent("%s    %s", req.Slot, msg)
 	apiOK(w, msg)
+}
+
+// slotRunning reports whether the slot currently has a running game process.
+func slotRunning(slot string) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	for _, p := range lastScan {
+		if p.Slot == slot {
+			return true
+		}
+	}
+	return false
+}
+
+// watchLaunchRestore restores the pre-launch proxy and machine identity.
+// Timed mode: restore after hold seconds. Until-exit mode: wait for the
+// slot's game process to appear (up to hold seconds), then restore when it
+// exits. Values are only restored if they still match what this launch
+// applied, so a later launch's settings are never clobbered.
+func watchLaunchRestore(slot string, px *ProxyState, appliedProxy string,
+	id *IdentitySnapshot, appliedID string, hold int, untilExit bool) {
+	if untilExit {
+		deadline := time.Now().Add(time.Duration(hold) * time.Second)
+		seen := false
+		for {
+			time.Sleep(2 * time.Second)
+			running := slotRunning(slot)
+			if !seen {
+				if running {
+					seen = true
+				} else if time.Now().After(deadline) {
+					break // game never started
+				}
+			} else if !running {
+				break // game exited
+			}
+		}
+	} else {
+		time.Sleep(time.Duration(hold) * time.Second)
+	}
+	if px != nil {
+		cur := backend.ReadProxy()
+		if cur.Enabled && cur.Server == appliedProxy {
+			if err := backend.RestoreProxy(*px); err == nil {
+				logEvent("%s    Windows proxy restored", slot)
+			}
+		}
+	}
+	if id != nil {
+		cur := backend.CaptureIdentity()
+		if cur.MachineGuidSet && strings.EqualFold(cur.MachineGuid, appliedID) {
+			if err := backend.RestoreIdentity(*id); err == nil {
+				logEvent("%s    machine identity restored", slot)
+			}
+		}
+	}
 }
 
 func handleStop(w http.ResponseWriter, r *http.Request) {

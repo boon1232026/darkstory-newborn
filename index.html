@@ -175,14 +175,15 @@ function cardHTML(slot) {
       <label class="cb"><input type="checkbox" id="mal-${slot}" checked onchange="saveSlot('${slot}')"> ใช้ตอนเปิดเกม</label>
     </div>
 
-    <div class="sec">3. Proxy ของจอนี้ — ตั้งให้ Windows ชั่วคราวตอนเปิดเกม แล้วคืนค่าเดิมอัตโนมัติ</div>
+    <div class="sec">3. Proxy ของจอนี้ — ตั้งให้ Windows ชั่วคราวตอนเปิดเกม แล้วคืนค่าเดิมอัตโนมัติ (เป็นค่าระบบของทั้ง user ไม่ใช่ของจอเดียว)</div>
     <div class="row"><span class="k">Proxy</span>
       <input type="text" id="px-${slot}" placeholder="ip:port  (เว้นว่าง = ไม่ใช้ proxy)" style="flex:1;min-width:210px" onchange="saveSlot('${slot}')">
       <label class="cb"><input type="checkbox" id="al-${slot}" checked onchange="saveSlot('${slot}')"> ใช้ตอนเปิดเกม</label>
-      <label class="cb">ค้าง <input type="number" id="hd-${slot}" value="45" min="5" max="600" onchange="saveSlot('${slot}')"> วิ</label>
+      <label class="cb"><input type="checkbox" id="hu-${slot}" onchange="saveSlot('${slot}')"> ค้างจนเกมปิด</label>
+      <label class="cb">หรือค้าง <input type="number" id="hd-${slot}" value="45" min="5" max="600" onchange="saveSlot('${slot}')"> วิ</label>
     </div>
 
-    <div class="sec">4. ตัวตนเครื่องปลอม (fingerprint) — GUID คงที่ของจอนี้ เกมจะเห็นเป็นเครื่องคนละเครื่อง (ต้อง admin)</div>
+    <div class="sec">4. ตัวตนเครื่องปลอม (fingerprint) — GUID คงที่ของจอนี้ เกมจะเห็นเป็นเครื่องคนละเครื่อง (ต้อง admin, คืนค่าตามเวลาที่ตั้งในข้อ 3)</div>
     <div class="row"><span class="k">Machine ID</span>
       <input type="text" id="mid-${slot}" style="flex:1;min-width:230px" onchange="saveSlot('${slot}')">
       <button onclick="newMachineID('${slot}')">สุ่มใหม่</button>
@@ -203,6 +204,7 @@ async function saveSlot(slot){
     macAtLaunch:$('#mal-'+slot).checked,
     proxy:$('#px-'+slot).value.trim(),
     atLaunch:$('#al-'+slot).checked,hold:+($('#hd-'+slot).value||45),
+    holdUntilExit:$('#hu-'+slot).checked,
     bind:$('#bd-'+slot).checked,
     machineID:$('#mid-'+slot).value.trim(),fakeID:$('#fid-'+slot).checked};
   return api('/api/slot',{slot,cfg});
@@ -298,7 +300,7 @@ function render(j){
       : 'ยังไม่เปิดเกม';
     fillAdapterSelect(s, slots[s]&&slots[s].adapter);
     const px=$('#px-'+s); if(document.activeElement!==px && slots[s]) px.value=slots[s].proxy||'';
-    if(slots[s]){ $('#al-'+s).checked=slots[s].atLaunch; $('#hd-'+s).value=slots[s].hold||45; $('#bd-'+s).checked=!!slots[s].bind;
+    if(slots[s]){ $('#al-'+s).checked=slots[s].atLaunch; $('#hd-'+s).value=slots[s].hold||45; $('#hu-'+s).checked=!!slots[s].holdUntilExit; $('#bd-'+s).checked=!!slots[s].bind;
       const mid=$('#mid-'+s); if(document.activeElement!==mid) mid.value=slots[s].machineID||'';
       $('#fid-'+s).checked=!!slots[s].fakeID; $('#mal-'+s).checked=slots[s].macAtLaunch!==false; }
     const mf=$('#mac-'+s);

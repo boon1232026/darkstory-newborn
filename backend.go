@@ -79,15 +79,16 @@ type ProxyState struct {
 }
 
 type SlotConfig struct {
-	AdapterGUID string `json:"adapter"`
-	MAC         string `json:"mac"`         // desired spoofed MAC for the slot's adapter
-	MacAtLaunch bool   `json:"macAtLaunch"` // apply MAC to the adapter when opening the game
-	Proxy       string `json:"proxy"`
-	AtLaunch    bool   `json:"atLaunch"`
-	HoldSec     int    `json:"hold"`
-	Bind        bool   `json:"bind"`
-	MachineID   string `json:"machineID"` // fake machine GUID for this slot
-	FakeID      bool   `json:"fakeID"`    // apply MachineID at launch
+	AdapterGUID   string `json:"adapter"`
+	MAC           string `json:"mac"`         // desired spoofed MAC for the slot's adapter
+	MacAtLaunch   bool   `json:"macAtLaunch"` // apply MAC to the adapter when opening the game
+	Proxy         string `json:"proxy"`
+	AtLaunch      bool   `json:"atLaunch"`
+	HoldSec       int    `json:"hold"`
+	HoldUntilExit bool   `json:"holdUntilExit"` // keep proxy/machine-id until the game exits
+	Bind          bool   `json:"bind"`
+	MachineID     string `json:"machineID"` // fake machine GUID for this slot
+	FakeID        bool   `json:"fakeID"`    // apply MachineID at launch
 }
 
 // IdentitySnapshot captures the registry machine-identity values so they can
