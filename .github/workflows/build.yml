@@ -23,19 +23,13 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
       - name: Build installer
-        run: |
-          where.exe iscc *>&1 | Out-File diag.txt
-          iscc /O"$PWD\Output" win\installer.iss *>&1 | Out-File diag.txt -Append
-          Get-ChildItem -Path "$PWD","$env:USERPROFILE" -Recurse -Filter "*.exe" -ErrorAction SilentlyContinue |
-            Select-Object -ExpandProperty FullName | Out-File diag.txt -Append
+        run: iscc /O"$PWD\Output" win\installer.iss
       - uses: actions/upload-artifact@v4
         with:
           name: DarkStorySessions-windows
           path: |
             DarkStorySessions.exe
-            diag.txt
-            Output\DarkStorySessions-Setup.exe
-            win\Output\DarkStorySessions-Setup.exe
+            Output/DarkStorySessions-Setup.exe
 
   mac:
     runs-on: macos-latest
