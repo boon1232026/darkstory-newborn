@@ -11,7 +11,7 @@ set "BASE=C:\Games"
 set "SRC=%~1"
 set "COUNT=%~2"
 
-if "%COUNT%"=="" set "COUNT=5"
+if "%COUNT%"=="" set "COUNT=2"
 
 if "%SRC%"=="" (
     if exist "%BASE%\DarkStory NewBorn\DarkStory NewBorn.exe" (
