@@ -68,6 +68,15 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
 #events div { color:var(--dim); } #events div:first-child { color:var(--mint); }
 .hint { color:var(--dim); font-size:12px; margin-top:8px; }
 .proxyinfo { font:12px/1.6 "Consolas",monospace; color:var(--dim); }
+.modal { position:fixed; inset:0; background:rgba(4,10,14,.72); z-index:50;
+         display:flex; align-items:flex-start; justify-content:center;
+         padding:30px 16px 40px; overflow-y:auto; }
+.modal-box { background:var(--bg); border:1px solid var(--line); border-radius:10px;
+             width:100%; max-width:1150px; padding:0 18px 18px;
+             box-shadow:0 14px 60px rgba(0,0,0,.65); }
+.modal-head { display:flex; align-items:center; justify-content:space-between;
+              padding:12px 2px 2px; color:var(--mint); font-weight:700;
+              font-size:15px; letter-spacing:1px; }
 </style>
 </head>
 <body>
@@ -93,7 +102,9 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
 <div class="tabs" id="slotTabs"></div>
 <div class="grid" id="slotCards"></div>
 
-<div id="netPanel" style="display:none">
+<div id="netPanel" class="modal" style="display:none" onclick="if(event.target===this)toggleNet()">
+<div class="modal-box">
+<div class="modal-head">เครือข่ายของเครื่อง <button onclick="toggleNet()">✕ ปิด</button></div>
 <div class="dashboard" style="margin-top:6px">
 <div class="col">
 <div class="panel-title" style="margin-top:0">การ์ดเน็ตของเครื่อง — เปิด/ปิด adapter ได้จากตรงนี้ (ต้องสิทธิ์ admin เครื่อง)
@@ -131,8 +142,11 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
 </div>
 </div>
 </div>
+</div>
 
-<div id="vmPanel" style="display:none">
+<div id="vmPanel" class="modal" style="display:none" onclick="if(event.target===this)toggleVM()">
+<div class="modal-box">
+<div class="modal-head">เครื่องเสมือน (VM) <button onclick="toggleVM()">✕ ปิด</button></div>
 <div class="dashboard" style="margin-top:6px"><div class="col" style="flex:1 1 100%">
 <div class="panel-title" style="margin-top:0">เครื่องเสมือน (VMware) — แต่ละ VM = fingerprint แยก = เพิ่มได้อีก 2 จอ/ตัว
   <span style="float:right"><button onclick="toggleNewVM()">+ สร้าง VM เปล่า</button></span></div>
@@ -157,6 +171,7 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
   <span class="mono">DarkStorySessions.exe</span> ด้วย <span class="mono">vm\run-remote.bat</span> เพื่อให้ host เห็น/คุมได้ —
   ถ้าใช้ bridged ให้ใส่ IP ของ guest เอง ดู vm/README_VM.md</div>
 <div class="proxyinfo" id="vmState"></div>
+</div>
 </div>
 </div>
 </div>
@@ -288,6 +303,12 @@ function toggleVM(){
   p.style.display=open?'':'none';
   $('#btnVM').textContent='เครื่องเสมือน (VM) '+(open?'▴':'▾');
 }
+document.addEventListener('keydown', e=>{
+  if(e.key!=='Escape') return;
+  const n=$('#netPanel'), v=$('#vmPanel');
+  if(n.style.display!=='none') toggleNet();
+  if(v.style.display!=='none') toggleVM();
+});
 function restoreProxy(){ post('/api/proxy',{restore:true}); }
 function addTunnel(){
   const p=$('#wgPath').value.trim();
