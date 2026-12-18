@@ -11,14 +11,14 @@
 | ไฟล์ | สำหรับ | วิธีใช้ |
 |---|---|---|
 | `DarkStorySessions.exe` | **Windows** (เครื่องเกมจริง/host และใน guest VM) | ดับเบิลคลิก — UAC จะถามสิทธิ์ admin เครื่องเอง → browser เปิด UI ให้เองที่ `:47190` |
-| `DarkStorySessions-mac.zip` | **macOS** (demo/preview mode — ดูหน้า UI เฉยๆ) | แตก zip → ได้ `DarkStory Sessions.app` → คลิกขวา → **Open** (ครั้งแรกเท่านั้น เพราะยังไม่ได้ sign) |
+| `DarkStorySessions-mac.dmg` | **macOS** (demo/preview mode — ดูหน้า UI เฉยๆ) | เปิด DMG → ลาก `DarkStory Sessions.app` ลง **Applications** → เปิดจาก Launchpad (ครั้งแรก คลิกขวา → **Open** เพราะยังไม่ได้ sign) |
 
 ไม่ต้องลง .NET / ไม่ต้องติดตั้งอะไรเพิ่ม — ไฟล์เดียวจบ
 
 ### บิ้วเองบน Mac
 
 ```sh
-sh mac/build-mac.sh    # ได้ "DarkStory Sessions.app" ในโฟลเดอร์นี้
+sh mac/build-mac.sh    # ได้ "DarkStory Sessions.app" + DarkStorySessions-mac.dmg
 ```
 
 ### ฟีเจอร์

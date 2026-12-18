@@ -33,22 +33,27 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: Build universal Mac app
+      - name: Build universal Mac app + DMG installer
         run: |
           set -e
           GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ds-arm64 .
           GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ds-amd64 .
           lipo -create ds-arm64 ds-amd64 -o ds-universal
           APP="DarkStory Sessions.app"
-          mkdir -p "$APP/Contents/MacOS"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp mac/Info.plist "$APP/Contents/Info.plist"
+          cp mac/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
           cp ds-universal "$APP/Contents/MacOS/DarkStorySessions"
           chmod +x "$APP/Contents/MacOS/DarkStorySessions"
-          zip -qry DarkStorySessions-mac.zip "$APP"
+          STAGE=$(mktemp -d)
+          cp -R "$APP" "$STAGE/"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname "DarkStory Sessions" -srcfolder "$STAGE" \
+            -ov -format UDZO DarkStorySessions-mac.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: DarkStorySessions-mac
-          path: DarkStorySessions-mac.zip
+          path: DarkStorySessions-mac.dmg
 
   release:
     needs: [windows, mac]
