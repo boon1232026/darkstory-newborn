@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   windows:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -19,11 +19,17 @@ jobs:
           go-version-file: go.mod
           check-latest: true
       - name: Build Windows exe
-        run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o DarkStorySessions.exe .
+        run: go build -trimpath -ldflags="-s -w" -o DarkStorySessions.exe .
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build installer
+        run: iscc win\installer.iss
       - uses: actions/upload-artifact@v4
         with:
           name: DarkStorySessions-windows
-          path: DarkStorySessions.exe
+          path: |
+            DarkStorySessions.exe
+            Output\DarkStorySessions-Setup.exe
 
   mac:
     runs-on: macos-latest
