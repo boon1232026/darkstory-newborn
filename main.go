@@ -158,6 +158,7 @@ func status() Status {
 		Procs: lastScan, TotalCPU: lastTotalCPU, TotalMemMB: lastTotalMem,
 		Adapters: ads, Proxy: backend.ReadProxy(), Slots: sl, Events: ev,
 		ForceBindIP: backend.FindForceBindIP(), Platform: runtime.GOOS,
+		Fingerprint: backend.Fingerprint(),
 	}
 }
 
@@ -188,20 +189,43 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	if cfg == nil {
 		cfg = &SlotConfig{}
 	}
-	// Apply the slot's proxy just before launch; restore after the hold time.
+	// Apply the slot's proxy + machine identity just before launch; restore
+	// both after the hold time.
+	var proxySnap *ProxyState
+	var idSnap *IdentitySnapshot
 	if cfg.AtLaunch && cfg.Proxy != "" {
-		backup := backend.ReadProxy()
+		b := backend.ReadProxy()
 		if err := backend.ApplyProxy(cfg.Proxy); err != nil {
 			logEvent("%s    proxy apply failed: %s", req.Slot, err)
 		} else {
-			logEvent(req.Slot+"    proxy %s applied for %ds", cfg.Proxy, cfg.HoldSec)
-			go func(snap ProxyState, hold int, slot string) {
-				time.Sleep(time.Duration(hold) * time.Second)
-				if err := backend.RestoreProxy(snap); err == nil {
+			proxySnap = &b
+			logEvent("%s    proxy %s applied for %ds", req.Slot, cfg.Proxy, cfg.HoldSec)
+		}
+	}
+	if cfg.FakeID && cfg.MachineID != "" {
+		snap := backend.CaptureIdentity()
+		fake := cfg.MachineID
+		if err := backend.ApplyIdentity(fake, "{"+fake+"}", "{"+fake+"}"); err != nil {
+			logEvent("%s    machine-id apply failed: %s", req.Slot, err)
+		} else {
+			idSnap = &snap
+			logEvent("%s    machine-id %s applied for %ds", req.Slot, fake, cfg.HoldSec)
+		}
+	}
+	if proxySnap != nil || idSnap != nil {
+		go func(px *ProxyState, id *IdentitySnapshot, hold int, slot string) {
+			time.Sleep(time.Duration(hold) * time.Second)
+			if px != nil {
+				if err := backend.RestoreProxy(*px); err == nil {
 					logEvent("%s    Windows proxy restored", slot)
 				}
-			}(backup, cfg.HoldSec, req.Slot)
-		}
+			}
+			if id != nil {
+				if err := backend.RestoreIdentity(*id); err == nil {
+					logEvent("%s    machine identity restored", slot)
+				}
+			}
+		}(proxySnap, idSnap, cfg.HoldSec, req.Slot)
 	}
 	msg, err := backend.OpenGame(req.Slot, *cfg)
 	if err != nil {

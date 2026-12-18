@@ -156,6 +156,31 @@ func (d *demoBackend) OpenSystemPage(page string) error {
 
 func (d *demoBackend) FindForceBindIP() string { return "" }
 
+var demoIdentity = IdentitySnapshot{
+	MachineGuid:    "9f8e7d6c-5b4a-3c2d-1e0f-9a8b7c6d5e4f",
+	MachineGuidSet: true,
+	SqmMachineID:   "{9F8E7D6C-5B4A-3C2D-1E0F-9A8B7C6D5E4F}",
+	SqmSet:         true,
+	HwProfileGuid:  "{1A2B3C4D-5E6F-7A8B-9C0D-1E2F3A4B5C6D}",
+	HwProfileSet:   true,
+}
+
+func (d *demoBackend) Fingerprint() string { return "a1b2c3d4e5f60718" }
+
+func (d *demoBackend) CaptureIdentity() IdentitySnapshot { return demoIdentity }
+
+func (d *demoBackend) ApplyIdentity(machineGuid, sqmID, hwProfile string) error {
+	demoIdentity.MachineGuid = machineGuid
+	demoIdentity.SqmMachineID = sqmID
+	demoIdentity.HwProfileGuid = hwProfile
+	return nil
+}
+
+func (d *demoBackend) RestoreIdentity(s IdentitySnapshot) error {
+	demoIdentity = s
+	return nil
+}
+
 func (d *demoBackend) DetectSlots() []string { return append([]string{}, d.slots...) }
 
 func (d *demoBackend) CreateSlot(name string) (string, error) {

@@ -23,6 +23,7 @@
 | เปิดหน้าจัดการ Network Adapter | ✅ |
 | เปลี่ยน MAC Address แยกแต่ละจอ | ✅ (ตาม adapter ที่ assign ให้จอนั้น) |
 | กำหนด Proxy แยกแต่ละจอ | ✅ (apply ตอนเปิดเกม แล้ว restore คืน) |
+| Machine ID ปลอมแยกแต่ละจอ (fingerprint) | ✅ (MachineGuid/SQM/HwProfile คงที่ต่อจอ) |
 | Bind จอเข้ากับ adapter เฉพาะ (ForceBindIP) | ✅ (ถ้ามี ForceBindIP64.exe) |
 
 ### เปลี่ยน MAC แยกแต่ละจอ — สิ่งที่ต้องเข้าใจ
@@ -46,6 +47,24 @@ Windows proxy เป็น per-user (ใช้ร่วมกันทั้ง�
 - ได้ผลถ้าเกมอ่านค่า proxy ตอน start (login/update ผ่าน HTTPS มักจะผ่าน proxy)
 - ⚠️ ถ้าเกมใช้ raw socket ตรงๆ จะ **ไม่ผ่าน HTTP proxy** — ถ้าต้องการบังคับทุก traffic ของจอไป proxy จริงๆ ต้องใช้ proxifier (เช่น Proxifier/ProxyCap/Proxifyre) หรือเปิดแต่ละจอด้วย Windows user คนละคน
 - ปุ่ม **Set Windows proxy / Restore** ใต้ตาราง proxy สำหรับ set ทันทีแบบ manual
+
+### Machine ID ปลอมต่อจอ (fingerprint)
+
+เกมมี ClientGuard เก็บ fingerprint เครื่องส่งเซิร์ฟเวอร์ — โปรแกรมให้แต่ละจอมี
+**Machine ID (GUID ปลอม) ของตัวเอง คงที่ถาวร** (เก็บใน `session-network.json`)
+
+- ติ๊ก **fake machine-id at launch** → ตอนกด Open โปรแกรมจะ:
+  1. จำค่าจริงของ registry (`MachineGuid`, `SQMClient\MachineId`, `HwProfileGuid`)
+  2. เขียน GUID ปลอมของจอนั้นลงไป
+  3. เปิดเกม → เกมอ่าน fingerprint ได้ค่าปลอม
+  4. หลังผ่าน hold วินาที → **คืนค่าจริงของเครื่อง**
+- ปุ่ม **New** = สุ่ม GUID ใหม่ (ใช้ตอนอยากเปลี่ยนตัวตนจอนั้น)
+- ต้องเปิดโปรแกรมแบบ **Administrator**
+- ⚠️ ช่วง hold ค่า registry เป็นของปลอมชั่วคราว — โปรแกรมอื่นที่อ่าน MachineGuid
+  ช่วงนั้นจะเห็นค่าปลอมด้วย (ปกติใช้เวลาไม่นาน)
+- ถ้า ClientGuard อ่าน fingerprint จากแหล่งอื่นที่เปลี่ยนไม่ได้ (BIOS/disk serial
+  ผ่าน WMI, PCI vendor) ค่าพวกนั้นยังเป็นของจริง — ไม่มีทางปลอมได้โดยไม่ hook เกม
+  (และการ hook มีโอกาสโดนตรวจจับว่า tamper มากกว่า)
 
 ### Bind adapter ต่อจอ (ForceBindIP)
 

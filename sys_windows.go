@@ -3,6 +3,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"os"
@@ -598,6 +600,101 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 		return "", err
 	}
 	return "Launch requested" + note, nil
+}
+
+// ---------- machine identity (fingerprint) ----------
+//
+// ClientGuard-style fingerprints read these OS values. Each slot can carry
+// its own persistent fake GUID; at launch the real values are captured, the
+// fake ones written, the game started, and the originals restored after the
+// hold period. Requires admin (HKLM).
+
+const (
+	cryptoKeyPath = `SOFTWARE\Microsoft\Cryptography`                     // MachineGuid
+	sqmKeyPath    = `SOFTWARE\Microsoft\SQMClient`                        // MachineId  {GUID}
+	hwProfKeyPath = `SYSTEM\CurrentControlSet\Control\IDConfigDB\Hardware Profiles\0001` // HwProfileGuid {GUID}
+)
+
+func readRegStr(path, name string) (string, bool) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE)
+	if err != nil {
+		return "", false
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue(name)
+	if err != nil {
+		return "", false
+	}
+	return v, true
+}
+
+func writeRegStr(path, name, val string, present bool) error {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.SET_VALUE)
+	if err != nil {
+		if !present {
+			return nil // nothing to delete in a missing key
+		}
+		k, _, err = registry.CreateKey(registry.LOCAL_MACHINE, path, registry.SET_VALUE)
+		if err != nil {
+			return err
+		}
+	}
+	defer k.Close()
+	if !present {
+		_ = k.DeleteValue(name)
+		return nil
+	}
+	return k.SetStringValue(name, val)
+}
+
+func (w *winBackend) Fingerprint() string {
+	raw, ok := readRegStr(cryptoKeyPath, "MachineGuid")
+	if !ok {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("licfp:darkstory:" + raw))
+	return hex.EncodeToString(sum[:8])
+}
+
+func (w *winBackend) CaptureIdentity() IdentitySnapshot {
+	var s IdentitySnapshot
+	s.MachineGuid, s.MachineGuidSet = readRegStr(cryptoKeyPath, "MachineGuid")
+	s.SqmMachineID, s.SqmSet = readRegStr(sqmKeyPath, "MachineId")
+	s.HwProfileGuid, s.HwProfileSet = readRegStr(hwProfKeyPath, "HwProfileGuid")
+	return s
+}
+
+func (w *winBackend) ApplyIdentity(machineGuid, sqmID, hwProfile string) error {
+	if machineGuid != "" {
+		if err := writeRegStr(cryptoKeyPath, "MachineGuid", machineGuid, true); err != nil {
+			return err
+		}
+	}
+	if sqmID != "" {
+		if err := writeRegStr(sqmKeyPath, "MachineId", sqmID, true); err != nil {
+			return err
+		}
+	}
+	if hwProfile != "" {
+		if err := writeRegStr(hwProfKeyPath, "HwProfileGuid", hwProfile, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w *winBackend) RestoreIdentity(s IdentitySnapshot) error {
+	var first error
+	if err := writeRegStr(cryptoKeyPath, "MachineGuid", s.MachineGuid, s.MachineGuidSet); err != nil && first == nil {
+		first = err
+	}
+	if err := writeRegStr(sqmKeyPath, "MachineId", s.SqmMachineID, s.SqmSet); err != nil && first == nil {
+		first = err
+	}
+	if err := writeRegStr(hwProfKeyPath, "HwProfileGuid", s.HwProfileGuid, s.HwProfileSet); err != nil && first == nil {
+		first = err
+	}
+	return first
 }
 
 func (w *winBackend) OpenSystemPage(page string) error {

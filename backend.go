@@ -84,6 +84,19 @@ type SlotConfig struct {
 	AtLaunch    bool   `json:"atLaunch"`
 	HoldSec     int    `json:"hold"`
 	Bind        bool   `json:"bind"`
+	MachineID   string `json:"machineID"`   // fake machine GUID for this slot
+	FakeID      bool   `json:"fakeID"`      // apply MachineID at launch
+}
+
+// IdentitySnapshot captures the registry machine-identity values so they can
+// be restored after a launch window.
+type IdentitySnapshot struct {
+	MachineGuid      string `json:"machineGuid"`
+	MachineGuidSet   bool   `json:"machineGuidSet"`
+	SqmMachineID     string `json:"sqmMachineId"`
+	SqmSet           bool   `json:"sqmSet"`
+	HwProfileGuid    string `json:"hwProfileGuid"`
+	HwProfileSet     bool   `json:"hwProfileSet"`
 }
 
 type Status struct {
@@ -99,6 +112,7 @@ type Status struct {
 	Events      []string              `json:"events"`
 	ForceBindIP string                `json:"forceBindIP"`
 	Platform    string                `json:"platform"`
+	Fingerprint string                `json:"fingerprint"`
 }
 
 // Backend is implemented per-OS: real calls on Windows, demo on others.
@@ -120,6 +134,10 @@ type Backend interface {
 	FindForceBindIP() string
 	DetectSlots() []string
 	CreateSlot(name string) (string, error)
+	Fingerprint() string // short hash of the real machine identity
+	CaptureIdentity() IdentitySnapshot
+	ApplyIdentity(machineGuid, sqmID, hwProfile string) error
+	RestoreIdentity(snap IdentitySnapshot) error
 }
 
 // ---------- helpers ----------
@@ -168,6 +186,16 @@ func randomMAC() string {
 	return strings.Join(parts, ":")
 }
 
+func newGUID() string {
+	b := make([]byte, 16)
+	rand.New(rand.NewSource(time.Now().UnixNano())).Read(b)
+	b[6] = (b[6] & 0x0F) | 0x40 // version 4
+	b[8] = (b[8] & 0x3F) | 0x80 // variant
+	return fmt.Sprintf("%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+		b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+		b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15])
+}
+
 // locallyAdministered reports whether bit 0x02 of the first octet is set.
 func locallyAdministered(mac string) bool {
 	h := macClean(mac)
@@ -201,7 +229,7 @@ func appDir() string {
 }
 
 func defaultSlotConfig() *SlotConfig {
-	return &SlotConfig{AtLaunch: true, HoldSec: 45}
+	return &SlotConfig{AtLaunch: true, HoldSec: 45, MachineID: newGUID()}
 }
 
 func loadSlots() map[string]*SlotConfig {
@@ -221,6 +249,9 @@ func loadSlots() map[string]*SlotConfig {
 		if c, ok := stored[s]; ok {
 			if c.HoldSec <= 0 {
 				c.HoldSec = 45
+			}
+			if c.MachineID == "" {
+				c.MachineID = newGUID()
 			}
 			m[s] = &c
 		}
