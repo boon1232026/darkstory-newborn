@@ -184,40 +184,87 @@ func saveVMIPs() {
 	_ = os.WriteFile("vm-ips.json", data, 0644)
 }
 
-// probeGuests asks each running VM's monitor (if reachable) for its own
-// status, so the host page can show the guest fingerprint + window count.
+// probeGuests fills Online/Fingerprint/Games from the last probe instantly,
+// then refreshes in the background at most every 4s — a dead VM address must
+// never stall the status endpoint (an unreachable guest can hang a TCP dial
+// for a minute+ and pile up sockets until the server runs out of fds).
+var (
+	probeMu    sync.Mutex
+	probeLast  time.Time
+	probeBusy  bool
+	probeCache = map[string]VMInfo{}
+)
+
+var probeClient = &http.Client{
+	Timeout: 1500 * time.Millisecond,
+	Transport: &http.Transport{
+		DialContext:       (&net.Dialer{Timeout: 700 * time.Millisecond}).DialContext,
+		DisableKeepAlives: true,
+	},
+}
+
 func probeGuests(vms []VMInfo) {
-	var wg sync.WaitGroup
+	var need []string
 	for i := range vms {
-		v := &vms[i]
-		if ip := vmIPs[v.Path]; ip != "" {
-			v.GuestIP = ip // manual override wins over lease discovery
+		if ip := vmIPs[vms[i].Path]; ip != "" {
+			vms[i].GuestIP = ip // manual override wins over lease discovery
 		}
-		if !v.Running || v.GuestIP == "" {
-			continue
+		if vms[i].Running && vms[i].GuestIP != "" {
+			need = append(need, vms[i].Path)
 		}
-		wg.Add(1)
-		go func(v *VMInfo) {
-			defer wg.Done()
-			c := &http.Client{Timeout: 1200 * time.Millisecond}
-			r, err := c.Get("http://" + v.GuestIP + ":47190/api/status")
-			if err != nil {
-				return
-			}
-			defer r.Body.Close()
-			var rem struct {
-				Fingerprint string `json:"fingerprint"`
-				Procs       []Proc `json:"procs"`
-			}
-			if json.NewDecoder(r.Body).Decode(&rem) != nil {
-				return
-			}
-			v.Online = true
-			v.Fingerprint = rem.Fingerprint
-			v.Games = len(rem.Procs)
-		}(v)
 	}
-	wg.Wait()
+	probeMu.Lock()
+	for i := range vms {
+		c := probeCache[vms[i].Path]
+		vms[i].Online, vms[i].Fingerprint, vms[i].Games = c.Online, c.Fingerprint, c.Games
+	}
+	if len(need) == 0 || probeBusy || time.Since(probeLast) < 4*time.Second {
+		probeMu.Unlock()
+		return
+	}
+	probeLast = time.Now()
+	probeBusy = true
+	probeMu.Unlock()
+
+	ips := map[string]string{}
+	for _, v := range vms {
+		ips[v.Path] = v.GuestIP
+	}
+	go func() {
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		found := map[string]VMInfo{}
+		for _, path := range need {
+			wg.Add(1)
+			go func(path, ip string) {
+				defer wg.Done()
+				r, err := probeClient.Get("http://" + ip + ":47190/api/status")
+				if err != nil {
+					return
+				}
+				defer r.Body.Close()
+				var rem struct {
+					Fingerprint string `json:"fingerprint"`
+					Procs       []Proc `json:"procs"`
+				}
+				if json.NewDecoder(r.Body).Decode(&rem) != nil {
+					return
+				}
+				mu.Lock()
+				found[path] = VMInfo{Online: true, Fingerprint: rem.Fingerprint, Games: len(rem.Procs)}
+				mu.Unlock()
+			}(path, ips[path])
+		}
+		wg.Wait()
+		probeMu.Lock()
+		for _, path := range need {
+			c := found[path]
+			c.Path = path
+			probeCache[path] = c
+		}
+		probeBusy = false
+		probeMu.Unlock()
+	}()
 }
 
 // ---------- HTTP ----------
@@ -812,5 +859,10 @@ func main() {
 	if len(os.Args) < 2 || os.Args[1] != "-no-browser" {
 		go openBrowser(url)
 	}
-	_ = http.Serve(ln, mux)
+	srv := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       30 * time.Second,
+	}
+	_ = srv.Serve(ln)
 }
