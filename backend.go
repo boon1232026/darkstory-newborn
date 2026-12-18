@@ -6,9 +6,13 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
+
+var slotNameRe = regexp.MustCompile(`^DS\d{1,3}$`)
 
 const (
 	GamesRoot   = `C:\Games`
@@ -16,7 +20,22 @@ const (
 	SlotsFile   = "session-network.json"
 )
 
-var SlotNames = []string{"DS1", "DS2"}
+var (
+	slotsMu   sync.RWMutex
+	slotNames = []string{"DS1", "DS2"}
+)
+
+func detectedSlots() []string {
+	slotsMu.RLock()
+	defer slotsMu.RUnlock()
+	return append([]string{}, slotNames...)
+}
+
+func setSlotNames(names []string) {
+	slotsMu.Lock()
+	slotNames = names
+	slotsMu.Unlock()
+}
 
 // ---------- shared types ----------
 
@@ -99,13 +118,15 @@ type Backend interface {
 	SetAdapterMAC(guid, mac string) error // mac "" = restore hardware MAC
 	OpenSystemPage(page string) error     // "proxy" | "adapters"
 	FindForceBindIP() string
+	DetectSlots() []string
+	CreateSlot(name string) (string, error)
 }
 
 // ---------- helpers ----------
 
 func slotOfPath(path string) string {
 	p := strings.ToLower(strings.ReplaceAll(path, "/", `\`))
-	for _, s := range SlotNames {
+	for _, s := range detectedSlots() {
 		if strings.HasPrefix(p, `c:\games\`+strings.ToLower(s)+`\`) {
 			return s
 		}
@@ -179,10 +200,14 @@ func appDir() string {
 	return filepath.Dir(exe)
 }
 
+func defaultSlotConfig() *SlotConfig {
+	return &SlotConfig{AtLaunch: true, HoldSec: 45}
+}
+
 func loadSlots() map[string]*SlotConfig {
 	m := map[string]*SlotConfig{}
-	for _, s := range SlotNames {
-		m[s] = &SlotConfig{AtLaunch: true, HoldSec: 45}
+	for _, s := range detectedSlots() {
+		m[s] = defaultSlotConfig()
 	}
 	data, err := os.ReadFile(slotsFile)
 	if err != nil {
@@ -192,7 +217,7 @@ func loadSlots() map[string]*SlotConfig {
 	if json.Unmarshal(data, &stored) != nil {
 		return m
 	}
-	for _, s := range SlotNames {
+	for _, s := range detectedSlots() {
 		if c, ok := stored[s]; ok {
 			if c.HoldSec <= 0 {
 				c.HoldSec = 45

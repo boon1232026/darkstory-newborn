@@ -61,6 +61,7 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
   <span class="badge" id="timeBadge"></span>
   <span class="spacer"></span>
   <button id="btnElevate" style="display:none">Restart as admin</button>
+  <button onclick="addSlot()">+ Add slot</button>
   <button onclick="sysPage('proxy')">Windows proxy</button>
   <button onclick="sysPage('adapters')">Adapters</button>
 </div>
@@ -174,6 +175,15 @@ function applyProxy(){ post('/api/proxy',{server:$('#quickProxy').value.trim()})
 function restoreProxy(){ post('/api/proxy',{restore:true}); }
 function sysPage(p){ post('/api/syspage',{page:p}); }
 function elevate(){ post('/api/elevate',{}); }
+async function addSlot(){
+  const n=prompt("New slot name (DS3, DS4, …):\nเกมจะก็อปโฟลเดอร์จาก C:\\Games\\DarkStory NewBorn ให้เองบนเครื่อง Windows");
+  if(!n) return;
+  post('/api/createslot',{name:n.trim()});
+}
+function slotSort(a,b){
+  const na=parseInt(a.replace(/\D/g,''))||0, nb=parseInt(b.replace(/\D/g,''))||0;
+  return na-nb || a.localeCompare(b);
+}
 
 function fillAdapterSelect(slot, saved){
   const sel=$('#ad-'+slot); const cur=sel.value||saved||"";
@@ -197,13 +207,15 @@ function render(j){
   adapters = j.adapters||[]; slots = j.slots||{};
 
   // slot cards
+  const names=Object.keys(slots).sort(slotSort);
   const cards=$('#slotCards');
-  if(cards.children.length===0){
-    for(const s of ['DS1','DS2']) cards.insertAdjacentHTML('beforeend',cardHTML(s));
+  for(const s of names){
+    if(!document.getElementById('card-'+s))
+      cards.insertAdjacentHTML('beforeend',cardHTML(s));
   }
   const bySlot={};
   for(const p of (j.procs||[])) (bySlot[p.slot]=bySlot[p.slot]||[]).push(p);
-  for(const s of ['DS1','DS2']){
+  for(const s of names){
     const ps = bySlot[s]||[];
     const live = ps.filter(p=>p.hasWindow);
     $('#st-'+s).textContent = ps.length

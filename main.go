@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"runtime"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -126,6 +127,25 @@ func sampler() {
 func status() Status {
 	mu.Lock()
 	defer mu.Unlock()
+	// keep slot list fresh (new DS* folders appear when copied)
+	names := backend.DetectSlots()
+	for k := range slots {
+		found := false
+		for _, n := range names {
+			if n == k {
+				found = true
+			}
+		}
+		if !found {
+			names = append(names, k)
+		}
+	}
+	setSlotNames(names)
+	for _, n := range names {
+		if slots[n] == nil {
+			slots[n] = defaultSlotConfig()
+		}
+	}
 	ads, _ := backend.Adapters()
 	sl := map[string]SlotConfig{}
 	for k, v := range slots {
@@ -311,6 +331,41 @@ func handleProxy(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, "proxy applied: " + req.Server)
 }
 
+func handleCreateSlot(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	name := strings.ToUpper(strings.TrimSpace(req.Name))
+	if !slotNameRe.MatchString(name) {
+		apiFail(w, "slot name must look like DS3, DS4, …")
+		return
+	}
+	msg, err := backend.CreateSlot(name)
+	if err != nil {
+		apiFail(w, err.Error())
+		return
+	}
+	mu.Lock()
+	if slots[name] == nil {
+		slots[name] = defaultSlotConfig()
+	}
+	saveSlots(slots)
+	names := detectedSlots()
+	found := false
+	for _, n := range names {
+		if n == name {
+			found = true
+		}
+	}
+	if !found {
+		setSlotNames(append(names, name))
+	}
+	mu.Unlock()
+	logEvent("%s    %s", name, msg)
+	apiOK(w, msg)
+}
+
 func handleElevate(w http.ResponseWriter, r *http.Request) {
 	if backend.IsAdmin() {
 		apiOK(w, "already elevated")
@@ -367,6 +422,7 @@ func openBrowser(url string) {
 
 func main() {
 	backend = newBackend()
+	setSlotNames(backend.DetectSlots())
 	slots = loadSlots()
 	go sampler()
 
@@ -388,6 +444,7 @@ func main() {
 	mux.HandleFunc("/api/mac", handleMAC)
 	mux.HandleFunc("/api/proxy", handleProxy)
 	mux.HandleFunc("/api/elevate", handleElevate)
+	mux.HandleFunc("/api/createslot", handleCreateSlot)
 	mux.HandleFunc("/api/syspage", handleSysPage)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:47190")

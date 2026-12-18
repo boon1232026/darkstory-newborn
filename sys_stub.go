@@ -20,6 +20,7 @@ type demoProc struct {
 
 type demoBackend struct {
 	procs   map[string]*demoProc // slot -> fake process
+	slots   []string
 	ads     []Adapter
 	proxy   ProxyState
 	nextPID uint32
@@ -30,6 +31,7 @@ func newBackend() Backend { return newDemoBackend() }
 func newDemoBackend() Backend {
 	return &demoBackend{
 		procs:   map[string]*demoProc{},
+		slots:   []string{"DS1", "DS2", "DS3", "DS4"},
 		nextPID: 9000,
 		ads: []Adapter{
 			{GUID: "{A1B2C3D4-0000-0000-0000-000000000001}", Name: "Ethernet", Desc: "Intel(R) Ethernet Controller",
@@ -92,9 +94,6 @@ func (d *demoBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 		p.hasWindow = true
 		return "Window ready", nil
 	}
-	if len(d.procs) >= 2 {
-		return "", fmt.Errorf("two game sessions already detected")
-	}
 	d.procs[slot] = &demoProc{slot: slot, started: time.Now(), hasWindow: true}
 	if cfg.Bind {
 		return "Launch requested via ForceBindIP " + d.AdapterIPv4(cfg.AdapterGUID), nil
@@ -156,3 +155,15 @@ func (d *demoBackend) OpenSystemPage(page string) error {
 }
 
 func (d *demoBackend) FindForceBindIP() string { return "" }
+
+func (d *demoBackend) DetectSlots() []string { return append([]string{}, d.slots...) }
+
+func (d *demoBackend) CreateSlot(name string) (string, error) {
+	for _, s := range d.slots {
+		if s == name {
+			return name + " already exists", nil
+		}
+	}
+	d.slots = append(d.slots, name)
+	return "Slot " + name + " created (demo)", nil
+}

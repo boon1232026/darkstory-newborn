@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -507,6 +508,49 @@ func mustExe() string {
 	return exe
 }
 
+func (w *winBackend) DetectSlots() []string {
+	entries, err := os.ReadDir(GamesRoot)
+	if err != nil {
+		return []string{"DS1", "DS2"}
+	}
+	var out []string
+	for _, e := range entries {
+		if e.IsDir() && slotNameRe.MatchString(e.Name()) {
+			out = append(out, strings.ToUpper(e.Name()))
+		}
+	}
+	if len(out) == 0 {
+		return []string{"DS1", "DS2"}
+	}
+	sort.Slice(out, func(i, j int) bool { return slotNum(out[i]) < slotNum(out[j]) })
+	return out
+}
+
+func slotNum(s string) int {
+	n, _ := strconv.Atoi(strings.TrimPrefix(strings.ToUpper(s), "DS"))
+	return n
+}
+
+func (w *winBackend) CreateSlot(name string) (string, error) {
+	dst := filepath.Join(GamesRoot, name)
+	if st, err := os.Stat(dst); err == nil && st.IsDir() {
+		return "Folder " + dst + " already exists", nil
+	}
+	src := filepath.Join(GamesRoot, "DarkStory NewBorn")
+	if _, err := os.Stat(filepath.Join(src, LauncherExe)); err != nil {
+		return "", fmt.Errorf("template missing: %s - extract the game there or run 1_setup_folders.bat", src)
+	}
+	go func() {
+		cmd := exec.Command("xcopy", src, dst+`\`, "/E", "/I", "/H", "/Y")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			logEvent("%s    copy failed: %s", name, strings.TrimSpace(string(out)))
+		} else {
+			logEvent("%s    folder copied - ready to open", name)
+		}
+	}()
+	return "Copying " + src + " -> " + dst + " in background", nil
+}
+
 func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 	// already running for this slot -> focus
 	raw, _ := w.Processes()
@@ -523,8 +567,9 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 			return "Already running - waiting for a window", nil
 		}
 	}
+	note := ""
 	if count >= 2 {
-		return "", fmt.Errorf("two game sessions already detected")
+		note = " (over official 2-window limit - server may reject login)"
 	}
 	folder := filepath.Join(GamesRoot, slot)
 	exe := filepath.Join(folder, LauncherExe)
@@ -545,14 +590,14 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 		if err := cmd.Start(); err != nil {
 			return "", err
 		}
-		return "Launch requested via ForceBindIP " + ip, nil
+		return "Launch requested via ForceBindIP " + ip + note, nil
 	}
 	cmd := exec.Command(exe)
 	cmd.Dir = folder
 	if err := cmd.Start(); err != nil {
 		return "", err
 	}
-	return "Launch requested", nil
+	return "Launch requested" + note, nil
 }
 
 func (w *winBackend) OpenSystemPage(page string) error {

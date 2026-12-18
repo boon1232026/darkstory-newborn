@@ -13,7 +13,8 @@
 
 | ฟีเจอร์ | สถานะ |
 |---|---|
-| เปิดเกมหลายจอ DS1 / DS2 | ✅ |
+| เปิดเกมหลายจอ DS1, DS2, … (ไม่จำกัดการ์ด ตรวจโฟลเดอร์ `C:\Games\DS*` อัตโนมัติ) | ✅ |
+| ปุ่ม + Add slot — สร้างโฟลเดอร์ DS ใหม่ (ก็อปจาก template เอง) | ✅ |
 | สลับไปยังหน้าต่างเกมที่เปิดอยู่ | ✅ |
 | แสดง PID แยกแต่ละจอ | ✅ |
 | ตรวจสอบ CPU และ RAM แต่ละจอ | ✅ |
@@ -79,6 +80,14 @@ GOOS=windows GOARCH=amd64 go build .          # cross-compile จาก Mac/Linu
 - `3_stop_all.bat` — ปิดเกมทุกจอ
 - `PerformanceMonitor.cs` + `build_sessions.bat` — monitor ตัวเก่า (C# WinForms)
 - `2b_start_sandboxie.bat` — ห้ามใช้ เกมตรวจจับ Sandboxie ได้
+
+## เพิ่มจอมากกว่า 2
+
+- กด **+ Add slot** → ใส่ชื่อเช่น `DS3` → โปรแกรมก็อป `C:\Games\DarkStory NewBorn`
+  ไป `C:\Games\DS3` ให้ใน background (ดูความคืบหน้าใน Process Events)
+- แต่ละการ์ดตั้ง adapter/MAC/proxy แยกกันได้เหมือนเดิม
+- ⚠️ **กติกาทางการจำกัด 2 จอ/เครื่อง** — เปิดจอเพิ่มได้ แต่เซิร์ฟเวอร์นับ client limit
+  และเตะ (`LOGIN_NACK 60`) — ล็อกอินเกินอาจไม่ผ่านหรือเสี่ยงแบน fingerprint เครื่องก็ยังเครื่องเดียวกัน
 
 ## กติกาทางการเกม
 
