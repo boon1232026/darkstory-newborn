@@ -1,0 +1,72 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: Build Windows exe
+        run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o DarkStorySessions.exe .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DarkStorySessions-windows
+          path: DarkStorySessions.exe
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: Build universal Mac app
+        run: |
+          set -e
+          GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ds-arm64 .
+          GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ds-amd64 .
+          lipo -create ds-arm64 ds-amd64 -o ds-universal
+          APP="DarkStory Sessions.app"
+          mkdir -p "$APP/Contents/MacOS"
+          cp mac/Info.plist "$APP/Contents/Info.plist"
+          cp ds-universal "$APP/Contents/MacOS/DarkStorySessions"
+          chmod +x "$APP/Contents/MacOS/DarkStorySessions"
+          zip -qry DarkStorySessions-mac.zip "$APP"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DarkStorySessions-mac
+          path: DarkStorySessions-mac.zip
+
+  release:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish "latest" build (main push)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build
+          prerelease: true
+          files: "*"
+      - name: Publish tagged release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: "*"

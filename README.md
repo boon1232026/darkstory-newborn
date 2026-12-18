@@ -3,11 +3,23 @@
 เครื่องมือเปิดเกม DarkStory NewBorn หลายจอบนเครื่องเดียว (ตัวเกมทางการ ไม่ใช่อีมูเลเตอร์)
 พร้อมจัดการ network แยกต่อจอ — MAC Address และ Proxy ต่อ session
 
-## โปรแกรมหลัก: `DarkStorySessions.exe`
+## ดาวน์โหลด / ติดตั้ง
 
-- Go + Web UI — รัน exe แล้วเปิด browser ที่ `http://127.0.0.1:47190`
-- ไฟล์เดียว ไม่ต้องลง .NET / ไม่ต้องติดตั้งอะไร
-- โหลด exe ได้จากหน้า **Releases** ของ repo นี้
+ไฟล์พร้อมใช้บิ้วอัตโนมัติด้วย GitHub Actions ทุกครั้งที่ push — โหลดได้จากหน้า
+**Releases → "Latest build"** (หรือ tag release `v*`):
+
+| ไฟล์ | สำหรับ | วิธีใช้ |
+|---|---|---|
+| `DarkStorySessions.exe` | **Windows** (เครื่องเกมจริง/host และใน guest VM) | ดับเบิลคลิก — UAC จะถามสิทธิ์ admin เครื่องเอง → browser เปิด UI ให้เองที่ `:47190` |
+| `DarkStorySessions-mac.zip` | **macOS** (demo/preview mode — ดูหน้า UI เฉยๆ) | แตก zip → ได้ `DarkStory Sessions.app` → คลิกขวา → **Open** (ครั้งแรกเท่านั้น เพราะยังไม่ได้ sign) |
+
+ไม่ต้องลง .NET / ไม่ต้องติดตั้งอะไรเพิ่ม — ไฟล์เดียวจบ
+
+### บิ้วเองบน Mac
+
+```sh
+sh mac/build-mac.sh    # ได้ "DarkStory Sessions.app" ในโฟลเดอร์นี้
+```
 
 ### ฟีเจอร์
 

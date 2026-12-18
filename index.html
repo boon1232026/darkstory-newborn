@@ -5,84 +5,111 @@
 <title>DarkStory / Sessions</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-:root { --bg:#0c1620; --panel:#182530; --panel2:#101c26; --mint:#53e9b8; --amber:#ffba66;
-        --text:#eef4f4; --dim:#9fb0b8; --line:#2f414c; --red:#ff7b72; }
+:root { --bg:#0a1119; --panel:#131e29; --panel2:#0d1620; --panel3:#1b2937;
+        --mint:#4fe3b1; --amber:#f5b35c; --red:#ff7b72;
+        --text:#eaf2f0; --dim:#8fa4ae; --line:#22333f; --line2:#2e4553; }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--text);
-       font:14px/1.45 "Segoe UI","Sarabun",system-ui,sans-serif; padding:18px; }
-h1 { font-size:18px; margin:0; color:var(--mint); letter-spacing:1px; font-weight:700; }
-.bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
-.badge { padding:3px 10px; border-radius:4px; font-size:12px; border:1px solid var(--line);
-         background:var(--panel); color:var(--dim); }
-.badge.on  { color:var(--mint); border-color:var(--mint); }
-.badge.warn{ color:var(--amber); border-color:var(--amber); }
+body { margin:0; background:radial-gradient(1200px 600px at 70% -10%, #12202c 0%, var(--bg) 55%);
+       color:var(--text); font:14px/1.5 "Segoe UI","Sarabun",system-ui,sans-serif;
+       padding:20px 26px 30px; min-height:100vh; }
+h1 { font-size:19px; margin:0; color:var(--mint); letter-spacing:2px; font-weight:800;
+     text-shadow:0 0 24px rgba(79,227,177,.25); }
+.bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:18px;
+       padding-bottom:16px; border-bottom:1px solid var(--line); }
+.badge { display:inline-flex; align-items:center; gap:6px; padding:4px 12px;
+         border-radius:999px; font-size:11.5px; border:1px solid var(--line);
+         background:var(--panel2); color:var(--dim); letter-spacing:.3px; }
+.badge::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--line2); }
+.badge.on  { color:var(--mint); border-color:rgba(79,227,177,.4); }
+.badge.on::before { background:var(--mint); box-shadow:0 0 8px var(--mint); }
+.badge.warn{ color:var(--amber); border-color:rgba(245,179,92,.4); }
+.badge.warn::before { background:var(--amber); }
 .spacer { flex:1; }
-button { background:var(--panel); color:var(--mint); border:1px solid var(--line);
-         border-radius:4px; padding:6px 14px; font:inherit; cursor:pointer; }
-button:hover { background:var(--panel2); border-color:var(--mint); }
+button { background:var(--panel3); color:var(--mint); border:1px solid var(--line2);
+         border-radius:8px; padding:7px 16px; font:inherit; font-weight:600; cursor:pointer;
+         transition:all .15s ease; }
+button:hover { background:#223647; border-color:var(--mint); transform:translateY(-1px);
+               box-shadow:0 4px 14px rgba(0,0,0,.35); }
+button:active { transform:translateY(0); }
+button.primary { background:var(--mint); color:#06251b; border-color:transparent;
+                 box-shadow:0 2px 12px rgba(79,227,177,.25); }
+button.primary:hover { background:#6aedc0; box-shadow:0 4px 18px rgba(79,227,177,.4); }
 button.danger { color:var(--red); }
-input[type=text] { background:var(--panel2); color:var(--text); border:1px solid var(--line);
-        border-radius:4px; padding:6px 9px; font:13px/1.2 "Consolas",monospace; }
-input[type=number] { background:var(--panel2); color:var(--text); border:1px solid var(--line);
-        border-radius:4px; padding:5px 6px; width:60px; font:inherit; }
-select { background:var(--panel2); color:var(--text); border:1px solid var(--line);
-         border-radius:4px; padding:5px 8px; font:inherit; max-width:100%; }
-label.cb { display:inline-flex; gap:5px; align-items:center; color:var(--text); white-space:nowrap; }
-.grid { display:grid; grid-template-columns:1fr; gap:14px; }
-.dashboard { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:14px; }
+button.danger:hover { border-color:var(--red); background:rgba(255,123,114,.08); }
+input[type=text] { background:var(--panel2); color:var(--text); border:1px solid var(--line2);
+        border-radius:8px; padding:7px 10px; font:13px/1.2 "Consolas",monospace;
+        transition:border-color .15s; }
+input[type=text]:focus, input[type=number]:focus, select:focus {
+        outline:none; border-color:var(--mint); box-shadow:0 0 0 3px rgba(79,227,177,.12); }
+input[type=number] { background:var(--panel2); color:var(--text); border:1px solid var(--line2);
+        border-radius:8px; padding:6px 8px; width:60px; font:inherit; }
+select { background:var(--panel2); color:var(--text); border:1px solid var(--line2);
+         border-radius:8px; padding:6px 10px; font:inherit; max-width:100%; }
+label.cb { display:inline-flex; gap:6px; align-items:center; color:var(--text); white-space:nowrap; }
+input[type=checkbox] { accent-color:var(--mint); width:15px; height:15px; }
+.grid { display:grid; grid-template-columns:1fr; gap:16px; }
+.dashboard { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
 @media (max-width:900px){ .dashboard{grid-template-columns:1fr;} }
 .col { min-width:0; }
-#procs td, #adapters td, #vms td { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:230px; }
+#procs td, #adapters td, #vms td { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:240px; }
 #vms input[type=text] { width:130px; }
 table td:last-child { white-space:nowrap; }
-#events { height:120px; }
-.tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:0; }
-.tab { padding:9px 20px; border:1px solid var(--line); border-bottom:none;
-       border-radius:8px 8px 0 0; background:var(--panel2); color:var(--dim);
-       cursor:pointer; font-weight:600; font-size:14px; user-select:none; }
-.tab:hover { color:var(--text); }
-.tab.active { color:var(--mint); background:var(--panel); border-color:var(--mint); }
+.tabs { display:inline-flex; gap:4px; flex-wrap:wrap; margin-bottom:14px;
+        background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:4px; }
+.tab { padding:8px 22px; border-radius:8px; color:var(--dim);
+       cursor:pointer; font-weight:600; font-size:14px; user-select:none;
+       transition:all .15s; }
+.tab:hover { color:var(--text); background:rgba(255,255,255,.04); }
+.tab.active { color:#06251b; background:var(--mint); box-shadow:0 2px 10px rgba(79,227,177,.3); }
 .tab .dot { display:inline-block; width:8px; height:8px; border-radius:50%;
-            background:var(--line); margin-right:7px; }
+            background:var(--line2); margin-right:7px; }
 .tab .dot.on { background:var(--mint); box-shadow:0 0 6px var(--mint); }
-.tab .mini { font-weight:400; font-size:11px; margin-left:8px; color:var(--dim); }
-#slotCards .card { border-radius:0 8px 8px 8px; }
-.card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
-.card h2 { margin:0 0 10px; font-size:15px; color:var(--mint); }
+.tab.active .dot.on { background:#06251b; box-shadow:none; }
+.tab .mini { font-weight:400; font-size:11px; margin-left:8px; opacity:.75; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:14px;
+        padding:18px 20px; box-shadow:0 6px 24px rgba(0,0,0,.25); }
+.card h2 { margin:0 0 10px; font-size:16px; color:var(--mint); font-weight:700; }
 .card h2 .state { font-size:12px; color:var(--dim); font-weight:400; margin-left:10px; }
 .sec { font-size:12px; color:var(--dim); margin:12px 0 4px;
        border-top:1px dashed var(--line); padding-top:8px; }
 .sec:first-of-type { border-top:none; margin-top:4px; padding-top:0; }
-.row { display:flex; gap:8px; align-items:center; margin:6px 0; flex-wrap:wrap; }
+.row { display:flex; gap:8px; align-items:center; margin:8px 0; flex-wrap:wrap; }
 .row .k { width:78px; color:var(--text); flex:none; font-weight:600; }
 .msg { font-size:12px; color:var(--amber); min-height:16px; }
 table { width:100%; border-collapse:collapse; font-size:13px; }
-th { text-align:left; color:var(--mint); font-weight:600; padding:6px 8px;
-     border-bottom:1px solid var(--line); }
-td { padding:6px 8px; border-bottom:1px solid var(--line); color:var(--text); }
+th { text-align:left; color:var(--dim); font-weight:700; padding:8px 10px; font-size:11px;
+     letter-spacing:.8px; text-transform:uppercase; border-bottom:1px solid var(--line2); }
+td { padding:8px 10px; border-bottom:1px solid var(--line); color:var(--text); }
+tbody tr:hover td { background:rgba(255,255,255,.025); }
+tbody tr:last-child td { border-bottom:none; }
 td.dim { color:var(--dim); }
 .mono { font-family:"Consolas",monospace; }
-.panel-title { color:var(--mint); font-weight:600; letter-spacing:1px; margin:18px 0 8px; font-size:13px;
+.panel-title { color:var(--mint); font-weight:700; letter-spacing:1.2px; margin:20px 0 10px;
+               font-size:12px; text-transform:uppercase;
                display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .panel-title > span { margin-left:auto; float:none; }
 canvas#chart { width:100%; height:150px; background:var(--panel); border:1px solid var(--line);
-               border-radius:8px; }
-#events { background:var(--panel); border:1px solid var(--line); border-radius:8px;
-          height:150px; overflow-y:auto; padding:8px 12px; font:12px/1.7 "Consolas",monospace; }
+               border-radius:12px; }
+#events { background:var(--panel2); border:1px solid var(--line); border-radius:12px;
+          height:150px; overflow-y:auto; padding:10px 14px; font:12px/1.8 "Consolas",monospace; }
 #events div { color:var(--dim); } #events div:first-child { color:var(--mint); }
-.hint { color:var(--dim); font-size:12px; margin-top:8px; }
+#events::-webkit-scrollbar { width:8px; }
+#events::-webkit-scrollbar-thumb { background:var(--line2); border-radius:4px; }
+.hint { color:var(--dim); font-size:12.5px; margin-top:8px; line-height:1.6; }
+.hint b { color:var(--text); }
 .proxyinfo { font:12px/1.6 "Consolas",monospace; color:var(--dim); }
-.modal { position:fixed; inset:0; background:rgba(4,10,14,.72); z-index:50;
+.modal { position:fixed; inset:0; background:rgba(4,10,14,.7); z-index:50;
          display:flex; align-items:flex-start; justify-content:center;
-         padding:30px 16px 40px; overflow-y:auto; }
-.modal-box { background:var(--bg); border:1px solid var(--line); border-radius:10px;
-             width:100%; max-width:1240px; padding:0 20px 20px;
-             box-shadow:0 14px 60px rgba(0,0,0,.65); }
+         padding:34px 16px 40px; overflow-y:auto; backdrop-filter:blur(5px); }
+.modal-box { background:linear-gradient(180deg,#101a24,#0c141c); border:1px solid var(--line2);
+             border-radius:16px; width:100%; max-width:1240px; padding:0 22px 22px;
+             box-shadow:0 24px 80px rgba(0,0,0,.7); }
 .modal-box .card { margin-bottom:0; }
 .modal-box .dashboard { align-items:start; }
 .modal-head { display:flex; align-items:center; justify-content:space-between;
-              padding:12px 2px 2px; color:var(--mint); font-weight:700;
-              font-size:15px; letter-spacing:1px; }
+              padding:16px 2px 12px; color:var(--mint); font-weight:800;
+              font-size:16px; letter-spacing:1.5px;
+              border-bottom:1px solid var(--line); margin-bottom:6px; }
 </style>
 </head>
 <body>
@@ -95,7 +122,7 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
   <span class="badge" id="fpBadge" title="fingerprint จริงของเครื่องนี้"></span>
   <span class="spacer"></span>
   <button id="btnElevate" style="display:none">เปิดใหม่ด้วยสิทธิ์ admin เครื่อง</button>
-  <button onclick="addSlot()">+ เพิ่มจอ</button>
+  <button class="primary" onclick="addSlot()">+ เพิ่มจอ</button>
   <span id="addSlotBox" style="display:none">
     <input type="text" id="newSlotName" style="width:90px;padding:6px 8px" placeholder="DS5">
     <button onclick="doAddSlot()">สร้าง</button>
@@ -224,7 +251,7 @@ function cardHTML(slot) {
   return `<div class="card" id="card-${slot}">
     <h2>${slot} <span class="state" id="st-${slot}"></span>
       <span style="float:right">
-        <button onclick="openSlot('${slot}')">เปิด / โฟกัสเกม</button>
+        <button class="primary" onclick="openSlot('${slot}')">เปิด / โฟกัสเกม</button>
         <button class="danger" onclick="post('/api/stop',{slot:'${slot}'})">ปิดเกม</button>
       </span></h2>
 
