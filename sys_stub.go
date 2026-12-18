@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 	"time"
 )
 
@@ -162,6 +163,35 @@ func (d *demoBackend) SetAdapterState(guid string, up bool) error {
 
 func (d *demoBackend) OpenSystemPage(page string) error {
 	return fmt.Errorf("demo mode - Windows only")
+}
+
+func (d *demoBackend) FindWireGuard() string { return "C:\\Program Files\\WireGuard\\wireguard.exe" }
+
+func (d *demoBackend) AddTunnel(confPath string) (string, error) {
+	name := confPath
+	for i := len(name) - 1; i >= 0; i-- {
+		if name[i] == '\\' || name[i] == '/' {
+			name = name[i+1:]
+			break
+		}
+	}
+	name = strings.TrimSuffix(name, ".conf")
+	d.ads = append(d.ads, Adapter{
+		GUID: "{A1B2C3D4-0000-0000-0000-WG" + fmt.Sprintf("%010d", len(d.ads)) + "}",
+		Name: name, Desc: "WireGuard Tunnel", MAC: "02:00:5e:10:02:0" + string(rune('0'+len(d.ads))),
+		Up: true, IPs: []string{fmt.Sprintf("10.20.30.%d", len(d.ads)+1)},
+	})
+	return "tunnel " + name + " up (demo)", nil
+}
+
+func (d *demoBackend) RemoveTunnel(name string) (string, error) {
+	for i, a := range d.ads {
+		if a.Name == name {
+			d.ads = append(d.ads[:i], d.ads[i+1:]...)
+			return "tunnel " + name + " removed", nil
+		}
+	}
+	return "", fmt.Errorf("tunnel %s not found", name)
 }
 
 func (d *demoBackend) FindForceBindIP() string { return "" }

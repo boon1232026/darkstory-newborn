@@ -107,6 +107,20 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
   </div>
   <div class="hint">ถ้า proxy ค้างไว้หลังเปิดเกม (เช่นโปรแกรมดับกลางทาง) กดคืนค่าเดิมได้ที่นี่ — เกมที่ใช้ raw socket อาจไม่ผ่าน HTTP proxy ให้ใช้ ForceBindIP หรือ proxifier</div>
 </div>
+
+<div class="panel-title">เพิ่ม adapter แบบซอฟต์แวร์ — ไม่ต้องซื้อการ์ดเน็ต (VPN tunnel)</div>
+<div class="card">
+  <div class="hint" style="margin-top:0">WireGuard tunnel = adapter จริงที่ Windows เห็น + <b>public IP ต่างจากเน็ตบ้าน</b>
+    → ผูกจอเข้า tunnel (ข้อ 1 + ForceBindIP) = จอนั้นออกเน็ตคนละ IP จริงๆ
+    ต้องติดตั้ง <b>WireGuard for Windows</b> + มีไฟล์ <b>.conf</b> จากผู้ให้บริการ VPN</div>
+  <div class="row">
+    <input type="text" id="wgPath" placeholder="พาธไฟล์ .conf เช่น C:\vpn\th-01.conf" style="flex:1;min-width:230px;max-width:340px">
+    <button onclick="addTunnel()">เพิ่ม tunnel</button>
+    <span class="hint" id="wgMsg" style="margin-top:0"></span>
+  </div>
+  <div class="proxyinfo" id="wgState">…</div>
+  <div id="wgList" style="margin-top:4px"></div>
+</div>
 </div>
 </div>
 </div>
@@ -158,7 +172,7 @@ function cardHTML(slot) {
       </span></h2>
 
     <div class="sec">1. เลือกการ์ดเน็ตของจอนี้ — ถ้าอยากให้ IP/MAC ของจอนี้ต่างจากจออื่น
-      ต้องมี adapter มากกว่า 1 ตัว (Ethernet+Wi-Fi, USB LAN, virtual NIC)</div>
+      ต้องมี adapter มากกว่า 1 ตัว (Ethernet+Wi-Fi, USB LAN, หรือ VPN tunnel — เพิ่มได้ในหน้า เครือข่ายของเครื่อง)</div>
     <div class="row"><span class="k">Adapter</span>
       <select id="ad-${slot}" style="flex:1" onchange="saveSlot('${slot}')"></select>
       <label class="cb"><input type="checkbox" id="bd-${slot}" onchange="saveSlot('${slot}')"> ผูกจอเข้ากับ adapter (ForceBindIP)</label>
@@ -234,6 +248,15 @@ function toggleNet(){
   $('#btnNet').textContent='เครือข่ายของเครื่อง '+(open?'▴':'▾');
 }
 function restoreProxy(){ post('/api/proxy',{restore:true}); }
+function addTunnel(){
+  const p=$('#wgPath').value.trim();
+  if(!p){ $('#wgNote').textContent='ใส่พาธไฟล์ .conf ก่อน'; return; }
+  post('/api/tunnel',{action:'add',path:p}, $('#wgMsg'));
+}
+function removeTunnel(name){
+  if(!confirm(`ยกเลิก tunnel ${name}?\nadapter ของ tunnel จะหายไป`)) return;
+  post('/api/tunnel',{action:'remove',name});
+}
 function sysPage(p){ post('/api/syspage',{page:p}); }
 function elevate(){ post('/api/elevate',{}); }
 async function addSlot(){
@@ -328,6 +351,13 @@ function render(j){
   $('#proxyState').textContent =
     `auto-detect: ${px.autoDetect?'เปิด':'ปิด'}    setup script: ${px.autoConfig?'เปิด':'ปิด'}    `+
     `manual proxy: ${px.enabled?(px.server||'เปิด'):'ปิด'}`;
+
+  const wgs=(j.adapters||[]).filter(a=>(a.desc||'').toLowerCase().includes('wireguard'));
+  $('#wgState').textContent = j.wireguard
+    ? ('wireguard: พร้อมใช้' + (wgs.length ? '    tunnels: ' + wgs.map(a=>a.name).join(', ') : '    (ยังไม่มี tunnel)'))
+    : 'wireguard: ไม่พบ — ติดตั้ง WireGuard for Windows ก่อน';
+  $('#wgList').innerHTML = wgs.map(a=>
+    `<span class="mono">${a.name}</span> <button style="padding:2px 8px" onclick="removeTunnel('${a.name}')">ยกเลิก</button>`).join('  ');
 
   const box=$('#events');
   box.innerHTML=(j.events||[]).map(e=>`<div>${e}</div>`).join('');

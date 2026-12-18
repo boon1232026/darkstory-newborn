@@ -526,6 +526,58 @@ func mustExe() string {
 	return exe
 }
 
+// ---------- WireGuard tunnels (software adapters) ----------
+
+// FindWireGuard locates wireguard.exe (WireGuard for Windows must be
+// installed separately).
+func (w *winBackend) FindWireGuard() string {
+	for _, base := range []string{os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)")} {
+		if base == "" {
+			continue
+		}
+		p := filepath.Join(base, "WireGuard", "wireguard.exe")
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	if p, err := exec.LookPath("wireguard.exe"); err == nil {
+		return p
+	}
+	return ""
+}
+
+// AddTunnel installs a WireGuard tunnel service from a .conf file. The
+// tunnel name is the conf file's base name; its adapter then shows up in
+// the adapter list like any other NIC.
+func (w *winBackend) AddTunnel(confPath string) (string, error) {
+	wg := w.FindWireGuard()
+	if wg == "" {
+		return "", fmt.Errorf("wireguard.exe not found - install WireGuard for Windows first")
+	}
+	if _, err := os.Stat(confPath); err != nil {
+		return "", fmt.Errorf("conf file not found: %s", confPath)
+	}
+	out, err := exec.Command(wg, "/installtunnelservice", confPath).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("wireguard: %s (%v)", strings.TrimSpace(string(out)), err)
+	}
+	name := strings.TrimSuffix(filepath.Base(confPath), filepath.Ext(confPath))
+	return "tunnel " + name + " up - it appears as a new adapter", nil
+}
+
+// RemoveTunnel uninstalls a WireGuard tunnel service by name.
+func (w *winBackend) RemoveTunnel(name string) (string, error) {
+	wg := w.FindWireGuard()
+	if wg == "" {
+		return "", fmt.Errorf("wireguard.exe not found")
+	}
+	out, err := exec.Command(wg, "/uninstalltunnelservice", name).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("wireguard: %s (%v)", strings.TrimSpace(string(out)), err)
+	}
+	return "tunnel " + name + " removed", nil
+}
+
 func (w *winBackend) DetectSlots() []string {
 	entries, err := os.ReadDir(GamesRoot)
 	if err != nil {

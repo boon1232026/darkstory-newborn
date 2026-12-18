@@ -114,6 +114,7 @@ type Status struct {
 	Slots       map[string]SlotConfig `json:"slots"`
 	Events      []string              `json:"events"`
 	ForceBindIP string                `json:"forceBindIP"`
+	WireGuard   string                `json:"wireguard"`
 	Platform    string                `json:"platform"`
 	Fingerprint string                `json:"fingerprint"`
 }
@@ -134,8 +135,11 @@ type Backend interface {
 	RestoreProxy(s ProxyState) error
 	SetAdapterMAC(guid, mac string) error       // mac "" = restore hardware MAC
 	SetAdapterState(guid string, up bool) error // enable/disable adapter
-	OpenSystemPage(page string) error           // "proxy" | "adapters"
+	AddTunnel(confPath string) (string, error)  // WireGuard tunnel from .conf
+	RemoveTunnel(name string) (string, error)
+	OpenSystemPage(page string) error // "proxy" | "adapters"
 	FindForceBindIP() string
+	FindWireGuard() string // path to wireguard.exe, "" if missing
 	DetectSlots() []string
 	CreateSlot(name string) (string, error)
 	Fingerprint() string // short hash of the real machine identity

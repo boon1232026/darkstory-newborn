@@ -157,7 +157,8 @@ func status() Status {
 		Mode: backend.Platform(), Admin: backend.IsAdmin(), Time: time.Now().Format("15:04:05"),
 		Procs: lastScan, TotalCPU: lastTotalCPU, TotalMemMB: lastTotalMem,
 		Adapters: ads, Proxy: backend.ReadProxy(), Slots: sl, Events: ev,
-		ForceBindIP: backend.FindForceBindIP(), Platform: runtime.GOOS,
+		ForceBindIP: backend.FindForceBindIP(), WireGuard: backend.FindWireGuard(),
+		Platform:    runtime.GOOS,
 		Fingerprint: backend.Fingerprint(),
 	}
 }
@@ -406,6 +407,39 @@ func handleAdapter(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, "adapter "+state)
 }
 
+func handleTunnel(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action string `json:"action"` // "add" | "remove"
+		Path   string `json:"path"`
+		Name   string `json:"name"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil {
+		apiFail(w, "bad request")
+		return
+	}
+	if !backend.IsAdmin() {
+		apiFail(w, "Administrator required")
+		return
+	}
+	var msg string
+	var err error
+	switch req.Action {
+	case "add":
+		msg, err = backend.AddTunnel(req.Path)
+	case "remove":
+		msg, err = backend.RemoveTunnel(req.Name)
+	default:
+		apiFail(w, "bad action")
+		return
+	}
+	if err != nil {
+		apiFail(w, err.Error())
+		return
+	}
+	logEvent("%s", msg)
+	apiOK(w, msg)
+}
+
 func handleProxy(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Server  string `json:"server"`
@@ -557,6 +591,7 @@ func main() {
 	mux.HandleFunc("/api/slot", handleSlot)
 	mux.HandleFunc("/api/mac", handleMAC)
 	mux.HandleFunc("/api/adapter", handleAdapter)
+	mux.HandleFunc("/api/tunnel", handleTunnel)
 	mux.HandleFunc("/api/proxy", handleProxy)
 	mux.HandleFunc("/api/elevate", handleElevate)
 	mux.HandleFunc("/api/createslot", handleCreateSlot)
