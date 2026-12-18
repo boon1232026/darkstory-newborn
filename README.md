@@ -11,7 +11,7 @@
 | ไฟล์ | สำหรับ | วิธีใช้ |
 |---|---|---|
 | `DarkStorySessions.exe` | **Windows** (เครื่องเกมจริง/host และใน guest VM) | ดับเบิลคลิก — UAC จะถามสิทธิ์ admin เครื่องเอง → browser เปิด UI ให้เองที่ `:47190` |
-| `DarkStorySessions-mac.dmg` | **macOS** (demo/preview mode — ดูหน้า UI เฉยๆ) | เปิด DMG → ลาก `DarkStory Sessions.app` ลง **Applications** → เปิดจาก Launchpad (ครั้งแรก คลิกขวา → **Open** เพราะยังไม่ได้ sign) |
+| `DarkStorySessions-mac.dmg` | **macOS** (demo/preview mode — ดูหน้า UI เฉยๆ) | เปิด DMG → ลาก `DarkStory Sessions.app` ลง **Applications** → เปิดจาก Launchpad = **หน้าต่างแอปจริง** (WKWebView ห่อ server ในตัว) — ครั้งแรก คลิกขวา → **Open** เพราะยังไม่ได้ sign |
 
 ไม่ต้องลง .NET / ไม่ต้องติดตั้งอะไรเพิ่ม — ไฟล์เดียวจบ
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # สร้าง "DarkStory Sessions.app" + DMG installer สำหรับเครื่อง Mac นี้
-# ใช้:  sh mac/build-mac.sh   จากโฟลเดอร์ repo
+# แอปจริง: Swift/WKWebView window ห่อ Go server — ใช้:  sh mac/build-mac.sh
 set -e
 cd "$(dirname "$0")/.."
 
@@ -8,13 +8,19 @@ GO=$(command -v go || echo "$HOME/sdk/go/bin/go")
 APP="DarkStory Sessions.app"
 DMG="DarkStorySessions-mac.dmg"
 
+# Go server (backend + embedded web UI)
 GOOS=darwin "$GO" build -trimpath -ldflags="-s -w" -o /tmp/ds-mac-build .
+
+# Native window shell — WKWebView ชี้ไปที่ server ในแอป
+swiftc -O mac/AppMain.swift -o /tmp/ds-mac-ui
+
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp mac/Info.plist "$APP/Contents/Info.plist"
 cp mac/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-cp /tmp/ds-mac-build "$APP/Contents/MacOS/DarkStorySessions"
-chmod +x "$APP/Contents/MacOS/DarkStorySessions"
-rm /tmp/ds-mac-build
+cp /tmp/ds-mac-ui "$APP/Contents/MacOS/DarkStorySessions"
+cp /tmp/ds-mac-build "$APP/Contents/MacOS/dsserver"
+chmod +x "$APP/Contents/MacOS/DarkStorySessions" "$APP/Contents/MacOS/dsserver"
+rm /tmp/ds-mac-build /tmp/ds-mac-ui
 touch "$APP"   # refresh icon cache
 
 # DMG installer: ลากแอปวางใน Applications
@@ -26,5 +32,5 @@ hdiutil create -volname "DarkStory Sessions" -srcfolder "$STAGE" \
 rm -rf "$STAGE"
 
 echo "สร้างเสร็จ:"
-echo "  $APP  — เปิดใช้ได้เลย (ครั้งแรก คลิกขวา → Open)"
+echo "  $APP  — แอปจริง เปิดเป็นหน้าต่างของตัวเอง (ครั้งแรก คลิกขวา → Open)"
 echo "  $DMG  — แจกคนอื่น: mount แล้วลากแอปลง Applications"

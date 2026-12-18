@@ -39,12 +39,14 @@ jobs:
           GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ds-arm64 .
           GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ds-amd64 .
           lipo -create ds-arm64 ds-amd64 -o ds-universal
+          swiftc -O mac/AppMain.swift -o ds-ui
           APP="DarkStory Sessions.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp mac/Info.plist "$APP/Contents/Info.plist"
           cp mac/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-          cp ds-universal "$APP/Contents/MacOS/DarkStorySessions"
-          chmod +x "$APP/Contents/MacOS/DarkStorySessions"
+          cp ds-ui "$APP/Contents/MacOS/DarkStorySessions"
+          cp ds-universal "$APP/Contents/MacOS/dsserver"
+          chmod +x "$APP/Contents/MacOS/DarkStorySessions" "$APP/Contents/MacOS/dsserver"
           STAGE=$(mktemp -d)
           cp -R "$APP" "$STAGE/"
           ln -s /Applications "$STAGE/Applications"

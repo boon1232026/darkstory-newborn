@@ -706,6 +706,13 @@ func openBrowser(url string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
+		// Edge app mode = a real app window (no tabs/URL bar); Edge ships
+		// with Windows 10/11. Fall back to the default browser if missing.
+		edge := findEdge()
+		if edge != "" {
+			cmd = exec.Command(edge, "--app="+url)
+			break
+		}
 		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
 	case "darwin":
 		cmd = exec.Command("open", url)
@@ -713,6 +720,24 @@ func openBrowser(url string) {
 		cmd = exec.Command("xdg-open", url)
 	}
 	_ = cmd.Start()
+}
+
+func findEdge() string {
+	if runtime.GOOS != "windows" {
+		return ""
+	}
+	if p, err := exec.LookPath("msedge.exe"); err == nil {
+		return p
+	}
+	for _, p := range []string{
+		`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
+		`C:\Program Files\Microsoft\Edge\Application\msedge.exe`,
+	} {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
 }
 
 func main() {
