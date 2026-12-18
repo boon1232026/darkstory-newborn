@@ -228,77 +228,16 @@ function cardHTML(slot) {
         <button class="danger" onclick="post('/api/stop',{slot:'${slot}'})">ปิดเกม</button>
       </span></h2>
 
-    <div class="sec">1. เลือกการ์ดเน็ตของจอนี้ — ถ้าอยากให้ IP/MAC ของจอนี้ต่างจากจออื่น
-      ต้องมี adapter มากกว่า 1 ตัว (Ethernet+Wi-Fi, USB LAN, หรือ VPN tunnel — เพิ่มได้ในหน้า เครือข่ายของเครื่อง)</div>
-    <div class="row"><span class="k">Adapter</span>
-      <select id="ad-${slot}" style="flex:1" onchange="saveSlot('${slot}')"></select>
-      <label class="cb"><input type="checkbox" id="bd-${slot}" onchange="saveSlot('${slot}')"> ผูกจอเข้ากับ adapter (ForceBindIP)</label>
-    </div>
-
-    <div class="sec">2. MAC ของ adapter ที่เลือก — เปลี่ยนเพื่อให้เกมเห็น MAC ต่างกัน (โปรแกรมขอสิทธิ์ admin เครื่อง Windows เองตอนเปิด — กด Yes ตอน UAC เด้ง)</div>
-    <div class="row"><span class="k">MAC</span>
-      <input type="text" id="mac-${slot}" placeholder="AA:BB:CC:DD:EE:FF" style="width:160px" onchange="saveSlot('${slot}')">
-      <button onclick="randMAC('${slot}')">สุ่ม</button>
-      <button onclick="applyMAC('${slot}')">ใช้ MAC นี้</button>
-      <button onclick="resetMAC('${slot}')">คืนค่าโรงงาน</button>
-      <label class="cb"><input type="checkbox" id="mal-${slot}" checked onchange="saveSlot('${slot}')"> ใช้ตอนเปิดเกม</label>
-    </div>
-
-    <div class="sec">3. Proxy ของจอนี้ — ตั้งให้ Windows ชั่วคราวตอนเปิดเกม แล้วคืนค่าเดิมอัตโนมัติ (เป็นค่าระบบของทั้ง user ไม่ใช่ของจอเดียว)</div>
-    <div class="row"><span class="k">Proxy</span>
-      <input type="text" id="px-${slot}" placeholder="ip:port  (เว้นว่าง = ไม่ใช้ proxy)" style="flex:1;min-width:210px" onchange="saveSlot('${slot}')">
-      <label class="cb"><input type="checkbox" id="al-${slot}" checked onchange="saveSlot('${slot}')"> ใช้ตอนเปิดเกม</label>
-      <label class="cb"><input type="checkbox" id="hu-${slot}" onchange="saveSlot('${slot}')"> ค้างจนเกมปิด</label>
-      <label class="cb">หรือค้าง <input type="number" id="hd-${slot}" value="45" min="5" max="600" onchange="saveSlot('${slot}')"> วิ</label>
-    </div>
-
-    <div class="sec">4. ตัวตนเครื่องปลอม (fingerprint) — GUID คงที่ของจอนี้ เกมจะเห็นเป็นเครื่องคนละเครื่อง (ต้องสิทธิ์ admin เครื่อง, คืนค่าตามเวลาที่ตั้งในข้อ 3)</div>
-    <div class="row"><span class="k">Machine ID</span>
-      <input type="text" id="mid-${slot}" style="flex:1;min-width:230px" onchange="saveSlot('${slot}')">
-      <button onclick="newMachineID('${slot}')">สุ่มใหม่</button>
-      <label class="cb"><input type="checkbox" id="fid-${slot}" onchange="saveSlot('${slot}')"> ใช้ตอนเปิดเกม</label>
-    </div>
+    <div class="hint" style="margin-top:0">ลิมิตทางการ <b>2 จอ/เครื่อง</b> — จอบนเครื่องเดียวกันถูกนับเป็นเครื่องเดียวกันเสมอ
+      (fingerprint เดียวกัน) ถ้าต้องการ "เครื่องเพิ่ม" ใช้เมนู <b>เครื่องเสมือน (VM) ▾</b> ด้านบน</div>
     <div class="msg" id="msg-${slot}"></div>
   </div>`;
 }
 
-function guidOf(slot){ return $('#ad-'+slot).value; }
-
 async function openSlot(slot){
-  await saveSlot(slot);
   post('/api/open',{slot}, $('#msg-'+slot));
 }
-async function saveSlot(slot){
-  const cfg={adapter:guidOf(slot)||"",mac:$('#mac-'+slot).value.trim(),
-    macAtLaunch:$('#mal-'+slot).checked,
-    proxy:$('#px-'+slot).value.trim(),
-    atLaunch:$('#al-'+slot).checked,hold:+($('#hd-'+slot).value||45),
-    holdUntilExit:$('#hu-'+slot).checked,
-    bind:$('#bd-'+slot).checked,
-    machineID:$('#mid-'+slot).value.trim(),fakeID:$('#fid-'+slot).checked};
-  return api('/api/slot',{slot,cfg});
-}
-async function randMAC(slot){
-  const j=await api('/api/randommac'); $('#mac-'+slot).value=j.mac;
-  saveSlot(slot);
-}
-function newMachineID(slot){
-  const h=()=>crypto.getRandomValues(new Uint8Array(1))[0].toString(16).padStart(2,'0');
-  $('#mid-'+slot).value=`${h()}${h()}${h()}${h()}-${h()}${h()}-${h()}${h()}-${h()}${h()}-${h()}${h()}${h()}${h()}${h()}${h()}`;
-  saveSlot(slot);
-}
-async function applyMAC(slot){
-  await saveSlot(slot);
-  const mac=$('#mac-'+slot).value.trim();
-  if(!guidOf(slot)) { $('#msg-'+slot).textContent="เลือก adapter ก่อน"; return; }
-  if(!confirm(`ตั้ง MAC ${mac} ให้ adapter ของจอ ${slot}?\nadapter จะหลุดเน็ตไปแป๊บนึง`)) return;
-  post('/api/mac',{guid:guidOf(slot),mac,slot}, $('#msg-'+slot));
-}
-async function resetMAC(slot){
-  if(!guidOf(slot)) { $('#msg-'+slot).textContent="เลือก adapter ก่อน"; return; }
-  if(!confirm(`คืน MAC เดิมจากโรงงานให้ adapter ของจอ ${slot}?`)) return;
-  post('/api/mac',{guid:guidOf(slot),mac:"",slot}, $('#msg-'+slot));
-}
+
 function toggleNet(){
   const p=$('#netPanel'), open=p.style.display==='none';
   p.style.display=open?'':'none';
@@ -372,17 +311,6 @@ function slotSort(a,b){
   return na-nb || a.localeCompare(b);
 }
 
-function fillAdapterSelect(slot, saved){
-  const sel=$('#ad-'+slot); const cur=sel.value||saved||"";
-  sel.innerHTML='<option value="">-- ไม่เลือก (ใช้ adapter หลัก) --</option>';
-  for(const a of adapters){
-    const o=document.createElement('option');
-    o.value=a.guid; o.textContent=`${a.name}  (${a.mac||'--'})${a.up?'':'  [ปิด]'}`;
-    sel.appendChild(o);
-  }
-  sel.value=[...sel.options].some(o=>o.value===cur)?cur:(saved||"");
-}
-
 // ---------- render ----------
 function render(j){
   $('#modeBadge').textContent = j.mode==='demo' ? 'DEMO MODE (ดูตัวอย่าง)' : 'WINDOWS';
@@ -421,15 +349,6 @@ function render(j){
     $('#st-'+s).textContent = ps.length
       ? ps.map(p=>`PID ${p.pid} · ${p.cpu!=null?p.cpu.toFixed(1)+'%':'--'} · ${p.memMB.toFixed(0)} MiB · ${p.uptime}`).join('  |  ')
       : 'ยังไม่เปิดเกม';
-    fillAdapterSelect(s, slots[s]&&slots[s].adapter);
-    const px=$('#px-'+s); if(document.activeElement!==px && slots[s]) px.value=slots[s].proxy||'';
-    if(slots[s]){ $('#al-'+s).checked=slots[s].atLaunch; $('#hd-'+s).value=slots[s].hold||45; $('#hu-'+s).checked=!!slots[s].holdUntilExit; $('#bd-'+s).checked=!!slots[s].bind;
-      const mid=$('#mid-'+s); if(document.activeElement!==mid) mid.value=slots[s].machineID||'';
-      $('#fid-'+s).checked=!!slots[s].fakeID; $('#mal-'+s).checked=slots[s].macAtLaunch!==false; }
-    const mf=$('#mac-'+s);
-    const ad=adapters.find(a=>a.guid===guidOf(s));
-    if(document.activeElement!==mf && slots[s] && slots[s].mac) mf.value=slots[s].mac;
-    else if(ad && document.activeElement!==mf && mf.value==='') mf.value = ad.spoofMAC||ad.mac||'';
   }
 
   $('#procs').innerHTML=(j.procs||[]).map(p=>`<tr>
