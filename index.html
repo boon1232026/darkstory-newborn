@@ -124,7 +124,7 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
   <button id="btnElevate" style="display:none">เปิดใหม่ด้วยสิทธิ์ admin เครื่อง</button>
   <button class="primary" onclick="addSlot()">+ เพิ่มจอ</button>
   <span id="addSlotBox" style="display:none">
-    <input type="text" id="newSlotName" style="width:90px;padding:6px 8px" placeholder="DS5">
+    <input type="text" id="newSlotName" style="width:90px;padding:6px 8px" placeholder="DS5" onkeydown="if(event.key==='Enter')doAddSlot()">
     <button onclick="doAddSlot()">สร้าง</button>
     <button onclick="$('#addSlotBox').style.display='none'">ยกเลิก</button>
   </span>
@@ -328,10 +328,11 @@ function addSlot(){
   }
 }
 async function doAddSlot(){
-  const n=$('#newSlotName').value.trim();
+  const n=$('#newSlotName').value.trim().toUpperCase();
   if(!n){ $('#newSlotName').focus(); return; }
+  if(slots[n]){ toast(n+' มีอยู่แล้ว — ใช้ชื่ออื่น'); $('#newSlotName').select(); return; }
   const j=await post('/api/createslot',{name:n});
-  if(!j.error) $('#addSlotBox').style.display='none';
+  if(!j.error){ $('#addSlotBox').style.display='none'; toast(j.ok||(n+' สร้างแล้ว')); }
 }
 function slotSort(a,b){
   const na=parseInt(a.replace(/\D/g,''))||0, nb=parseInt(b.replace(/\D/g,''))||0;
