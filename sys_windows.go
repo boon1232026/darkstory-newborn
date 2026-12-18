@@ -1,0 +1,569 @@
+//go:build windows
+
+package main
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+const (
+	classKey = `SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}`
+	inetKey  = `Software\Microsoft\Windows\CurrentVersion\Internet Settings`
+
+	procQueryLimited = 0x1000
+	procVMRead       = 0x0010
+	procTerminate    = 0x0001
+)
+
+var (
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	iphlp    = windows.NewLazySystemDLL("iphlpapi.dll")
+	advapi   = windows.NewLazySystemDLL("advapi32.dll")
+	shell32  = windows.NewLazySystemDLL("shell32.dll")
+	wininet  = windows.NewLazySystemDLL("wininet.dll")
+
+	pMemInfo        = kernel32.NewProc("K32GetProcessMemoryInfo")
+	pEnumWindows    = user32.NewProc("EnumWindows")
+	pWindowPID      = user32.NewProc("GetWindowThreadProcessId")
+	pWindowVisible  = user32.NewProc("IsWindowVisible")
+	pSetForeground  = user32.NewProc("SetForegroundWindow")
+	pIsIconic       = user32.NewProc("IsIconic")
+	pShowWindow     = user32.NewProc("ShowWindowAsync")
+	pGuidToLuid     = iphlp.NewProc("ConvertInterfaceGuidToLuid")
+	pLuidToIndex    = iphlp.NewProc("ConvertInterfaceLuidToIndex")
+	pLuidToName     = iphlp.NewProc("ConvertInterfaceLuidToNameW")
+	pCheckToken     = advapi.NewProc("CheckTokenMembership")
+	pShellExecute   = shell32.NewProc("ShellExecuteW")
+	pInternetOption = wininet.NewProc("InternetSetOptionW")
+)
+
+type memCounters struct {
+	cb                          uint32
+	PageFaultCount              uint32
+	PeakWorkingSetSize          uintptr
+	WorkingSetSize              uintptr
+	QuotaPeakPagedPoolUsage     uintptr
+	QuotaPagedPoolUsage         uintptr
+	QuotaPeakNonPagedPoolUsage  uintptr
+	QuotaNonPagedPoolUsage      uintptr
+	PagefileUsage               uintptr
+	PeakPagefileUsage           uintptr
+}
+
+type winBackend struct{}
+
+func newBackend() Backend { return &winBackend{} }
+
+func (w *winBackend) Platform() string { return "windows" }
+
+func (w *winBackend) IsAdmin() bool {
+	var sid *windows.SID
+	err := windows.AllocateAndInitializeSid(&windows.SECURITY_NT_AUTHORITY, 2,
+		windows.SECURITY_BUILTIN_DOMAIN_RID, windows.DOMAIN_ALIAS_RID_ADMINS,
+		0, 0, 0, 0, 0, 0, &sid)
+	if err != nil {
+		return false
+	}
+	defer windows.FreeSid(sid)
+	var member int32
+	r, _, _ := pCheckToken.Call(0, uintptr(unsafe.Pointer(sid)), uintptr(unsafe.Pointer(&member)))
+	return r != 0 && member != 0
+}
+
+func (w *winBackend) Elevate() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	verb, _ := syscall.UTF16PtrFromString("runas")
+	file, _ := syscall.UTF16PtrFromString(exe)
+	r, _, _ := pShellExecute.Call(0, uintptr(unsafe.Pointer(verb)),
+		uintptr(unsafe.Pointer(file)), 0, 0, 1)
+	if r <= 32 {
+		return fmt.Errorf("elevation refused (code %d)", r)
+	}
+	return nil
+}
+
+// ---------- processes ----------
+
+func ftSec(f windows.Filetime) float64 {
+	return float64(uint64(f.HighDateTime)<<32|uint64(f.LowDateTime)) / 1e7
+}
+
+func visibleWindows() map[uint32]uintptr {
+	out := map[uint32]uintptr{}
+	cb := syscall.NewCallback(func(hwnd, l uintptr) uintptr {
+		var pid uint32
+		pWindowPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+		if _, ok := out[pid]; !ok {
+			if v, _, _ := pWindowVisible.Call(hwnd); v != 0 {
+				out[pid] = hwnd
+			}
+		}
+		return 1
+	})
+	pEnumWindows.Call(cb, 0)
+	return out
+}
+
+func processImagePath(h windows.Handle) string {
+	var buf [windows.MAX_LONG_PATH]uint16
+	n := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
+		return ""
+	}
+	return syscall.UTF16ToString(buf[:n])
+}
+
+func (w *winBackend) Processes() ([]rawProc, error) {
+	targets := map[string]bool{
+		"darkstorymobile.exe":     true,
+		"darkstory newborn.exe":   true,
+	}
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(snap)
+
+	hwnds := visibleWindows()
+	var out []rawProc
+	var e windows.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	for err := windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		name := strings.ToLower(syscall.UTF16ToString(e.ExeFile[:]))
+		if !targets[name] {
+			continue
+		}
+		p := rawProc{PID: e.ProcessID, Name: syscall.UTF16ToString(e.ExeFile[:])}
+		_, p.HasWindow = hwnds[e.ProcessID]
+		h, err := windows.OpenProcess(procQueryLimited|procVMRead, false, e.ProcessID)
+		if err == nil {
+			p.Path = processImagePath(h)
+			var c, x, k, u windows.Filetime
+			if windows.GetProcessTimes(h, &c, &x, &k, &u) == nil {
+				p.CPUTime = ftSec(k) + ftSec(u)
+				p.CreateUnix = int64(ftSec(c)) - 11644473600
+			}
+			var m memCounters
+			m.cb = uint32(unsafe.Sizeof(m))
+			if r, _, _ := pMemInfo.Call(uintptr(h), uintptr(unsafe.Pointer(&m)), uintptr(m.cb)); r != 0 {
+				p.MemMB = float64(m.WorkingSetSize) / 1048576
+			}
+			windows.CloseHandle(h)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func (w *winBackend) Focus(pid uint32) error {
+	hwnd, ok := visibleWindows()[pid]
+	if !ok {
+		return fmt.Errorf("no window for PID %d", pid)
+	}
+	if v, _, _ := pIsIconic.Call(hwnd); v != 0 {
+		pShowWindow.Call(hwnd, 9) // SW_RESTORE
+	}
+	pSetForeground.Call(hwnd)
+	return nil
+}
+
+func (w *winBackend) Kill(pid uint32) error {
+	h, err := windows.OpenProcess(procTerminate, false, pid)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	return windows.TerminateProcess(h, 1)
+}
+
+// ---------- network adapters ----------
+
+func parseGUID(s string) (windows.GUID, error) {
+	var g windows.GUID
+	s = strings.Trim(strings.TrimSpace(s), "{}")
+	p := strings.Split(s, "-")
+	if len(p) != 5 {
+		return g, fmt.Errorf("bad guid %q", s)
+	}
+	d1, _ := strconv.ParseUint(p[0], 16, 32)
+	d2, _ := strconv.ParseUint(p[1], 16, 16)
+	d3, _ := strconv.ParseUint(p[2], 16, 16)
+	var d4 [8]byte
+	for i := 0; i < 4; i++ {
+		v, _ := strconv.ParseUint(p[3][2*i:2*i+2], 16, 8)
+		d4[i] = byte(v)
+	}
+	for i := 0; i < 6; i++ {
+		v, _ := strconv.ParseUint(p[4][2*i:2*i+2], 16, 8)
+		d4[4+i] = byte(v)
+	}
+	return windows.GUID{Data1: uint32(d1), Data2: uint16(d2), Data3: uint16(d3), Data4: d4}, nil
+}
+
+func guidToIndex(guidStr string) (uint32, bool) {
+	g, err := parseGUID(guidStr)
+	if err != nil {
+		return 0, false
+	}
+	var luid int64
+	if r, _, _ := pGuidToLuid.Call(uintptr(unsafe.Pointer(&g)), uintptr(unsafe.Pointer(&luid))); r != 0 {
+		return 0, false
+	}
+	var idx uint32
+	if r, _, _ := pLuidToIndex.Call(uintptr(unsafe.Pointer(&luid)), uintptr(unsafe.Pointer(&idx))); r != 0 {
+		return 0, false
+	}
+	return idx, true
+}
+
+func guidToName(guidStr string) string {
+	g, err := parseGUID(guidStr)
+	if err != nil {
+		return ""
+	}
+	var luid int64
+	if r, _, _ := pGuidToLuid.Call(uintptr(unsafe.Pointer(&g)), uintptr(unsafe.Pointer(&luid))); r != 0 {
+		return ""
+	}
+	var buf [256]uint16
+	if r, _, _ := pLuidToName.Call(uintptr(unsafe.Pointer(&luid)),
+		uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); r != 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf[:])
+}
+
+// adapterInfo merges registry entries (GUID, spoof MAC) with net.Interfaces.
+func (w *winBackend) Adapters() ([]Adapter, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, classKey,
+		registry.ENUMERATE_SUB_KEYS|registry.QUERY_VALUE)
+	if err != nil {
+		return nil, err
+	}
+	defer k.Close()
+	names, err := k.ReadSubKeyNames(-1)
+	if err != nil {
+		return nil, err
+	}
+	byIndex := map[uint32]*Adapter{}
+	var order []uint32
+	var orphan []*Adapter
+	for _, n := range names {
+		sk, err := registry.OpenKey(k, n, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		guid, _, _ := sk.GetStringValue("NetCfgInstanceId")
+		desc, _, _ := sk.GetStringValue("DriverDesc")
+		spoof, _, _ := sk.GetStringValue("NetworkAddress")
+		sk.Close()
+		if guid == "" {
+			continue
+		}
+		ad := &Adapter{GUID: guid, Desc: desc, SpoofMAC: spoof}
+		if idx, ok := guidToIndex(guid); ok {
+			byIndex[idx] = ad
+			order = append(order, idx)
+		} else {
+			orphan = append(orphan, ad)
+		}
+	}
+	ifaces, _ := net.Interfaces()
+	for _, ifc := range ifaces {
+		ad, ok := byIndex[uint32(ifc.Index)]
+		if !ok {
+			continue
+		}
+		ad.Name = ifc.Name
+		ad.MAC = ifc.HardwareAddr.String()
+		ad.Up = ifc.Flags&net.FlagUp != 0
+		if addrs, err := ifc.Addrs(); err == nil {
+			for _, a := range addrs {
+				if ipn, ok := a.(*net.IPNet); ok {
+					ad.IPs = append(ad.IPs, ipn.IP.String())
+				}
+			}
+		}
+	}
+	var out []Adapter
+	for _, idx := range order {
+		ad := byIndex[idx]
+		if ad.Name == "" {
+			ad.Name = guidToName(ad.GUID)
+		}
+		out = append(out, *ad)
+	}
+	for _, ad := range orphan {
+		ad.Name = guidToName(ad.GUID)
+		out = append(out, *ad)
+	}
+	// up adapters first, then by name
+	sortAdapters(out)
+	return out, nil
+}
+
+func sortAdapters(list []Adapter) {
+	for i := 0; i < len(list); i++ {
+		for j := i + 1; j < len(list); j++ {
+			if (list[i].Up == list[j].Up && list[i].Name > list[j].Name) ||
+				(!list[i].Up && list[j].Up) {
+				list[i], list[j] = list[j], list[i]
+			}
+		}
+	}
+}
+
+func (w *winBackend) AdapterIPv4(guid string) string {
+	ads, err := w.Adapters()
+	if err != nil {
+		return ""
+	}
+	for _, a := range ads {
+		if !strings.EqualFold(a.GUID, guid) {
+			continue
+		}
+		for _, ip := range a.IPs {
+			if strings.Count(ip, ":") == 0 { // IPv4 only
+				return ip
+			}
+		}
+	}
+	return ""
+}
+
+// SetAdapterMAC writes/deletes the NetworkAddress registry override and
+// bounces the adapter with netsh.
+func (w *winBackend) SetAdapterMAC(guid, mac string) error {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, classKey,
+		registry.ENUMERATE_SUB_KEYS|registry.QUERY_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	names, err := k.ReadSubKeyNames(-1)
+	if err != nil {
+		return err
+	}
+	for _, n := range names {
+		probe, err := registry.OpenKey(k, n, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		id, _, _ := probe.GetStringValue("NetCfgInstanceId")
+		probe.Close()
+		if !strings.EqualFold(id, guid) {
+			continue
+		}
+		sk, err := registry.OpenKey(k, n, registry.SET_VALUE|registry.QUERY_VALUE)
+		if err != nil {
+			return fmt.Errorf("open %s: %w (admin required)", n, err)
+		}
+		if mac == "" {
+			_ = sk.DeleteValue("NetworkAddress")
+		} else {
+			if err := sk.SetStringValue("NetworkAddress", strings.ReplaceAll(mac, ":", "")); err != nil {
+				sk.Close()
+				return err
+			}
+		}
+		sk.Close()
+		name := guidToName(guid)
+		if name == "" {
+			return fmt.Errorf("MAC written, adapter name not found - toggle it manually")
+		}
+		runNetsh(name, "disable")
+		time.Sleep(1200 * time.Millisecond)
+		if out := runNetsh(name, "enable"); out != "" {
+			return fmt.Errorf("MAC written, re-enable failed: %s", out)
+		}
+		return nil
+	}
+	return fmt.Errorf("adapter %s not found in registry", guid)
+}
+
+func runNetsh(name, state string) string {
+	cmd := exec.Command("netsh", "interface", "set", "interface",
+		"name="+name, "admin="+state)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return strings.TrimSpace(string(out)) + " " + err.Error()
+	}
+	return ""
+}
+
+// ---------- proxy (WinINet / per-user LAN) ----------
+
+func (w *winBackend) ReadProxy() ProxyState {
+	var st ProxyState
+	k, err := registry.OpenKey(registry.CURRENT_USER, inetKey, registry.QUERY_VALUE)
+	if err != nil {
+		return st
+	}
+	defer k.Close()
+	if v, _, err := k.GetIntegerValue("ProxyEnable"); err == nil {
+		st.Enabled = v != 0
+	}
+	st.Server, _, _ = k.GetStringValue("ProxyServer")
+	st.Override, _, _ = k.GetStringValue("ProxyOverride")
+	if u, _, err := k.GetStringValue("AutoConfigURL"); err == nil {
+		st.AutoConfig = u != ""
+	}
+	// auto-detect lives in DefaultConnectionSettings flags byte
+	if b, _, err := k.GetBinaryValue("DefaultConnectionSettings"); err == nil && len(b) > 8 {
+		st.AutoDetect = b[8]&0x08 != 0
+	}
+	return st
+}
+
+func notifyProxyChanged() {
+	pInternetOption.Call(0, 39, 0, 0) // INTERNET_OPTION_SETTINGS_CHANGED
+	pInternetOption.Call(0, 41, 0, 0) // INTERNET_OPTION_REFRESH
+}
+
+func (w *winBackend) ApplyProxy(server string) error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, inetKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	if server == "" {
+		if err := k.SetDWordValue("ProxyEnable", 0); err != nil {
+			return err
+		}
+	} else {
+		if err := k.SetDWordValue("ProxyEnable", 1); err != nil {
+			return err
+		}
+		if err := k.SetStringValue("ProxyServer", server); err != nil {
+			return err
+		}
+	}
+	notifyProxyChanged()
+	return nil
+}
+
+func (w *winBackend) RestoreProxy(s ProxyState) error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, inetKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	var en uint32
+	if s.Enabled {
+		en = 1
+	}
+	if err := k.SetDWordValue("ProxyEnable", en); err != nil {
+		return err
+	}
+	if err := k.SetStringValue("ProxyServer", s.Server); err != nil {
+		return err
+	}
+	if err := k.SetStringValue("ProxyOverride", s.Override); err != nil {
+		return err
+	}
+	notifyProxyChanged()
+	return nil
+}
+
+// ---------- launching ----------
+
+func (w *winBackend) FindForceBindIP() string {
+	dir := filepath.Dir(mustExe())
+	for _, n := range []string{"ForceBindIP64.exe", "ForceBindIP.exe"} {
+		p := filepath.Join(dir, n)
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	for _, n := range []string{"ForceBindIP64.exe", "ForceBindIP.exe"} {
+		if p, err := exec.LookPath(n); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+func mustExe() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "."
+	}
+	return exe
+}
+
+func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
+	// already running for this slot -> focus
+	raw, _ := w.Processes()
+	count := 0
+	for _, p := range raw {
+		count++
+		if slotOfPath(p.Path) == slot {
+			if p.HasWindow {
+				if err := w.Focus(p.PID); err == nil {
+					return "Activated", nil
+				}
+				return "Already open - select it on the taskbar", nil
+			}
+			return "Already running - waiting for a window", nil
+		}
+	}
+	if count >= 2 {
+		return "", fmt.Errorf("two game sessions already detected")
+	}
+	folder := filepath.Join(GamesRoot, slot)
+	exe := filepath.Join(folder, LauncherExe)
+	if _, err := os.Stat(exe); err != nil {
+		return "", fmt.Errorf("missing %s - run 1_setup_folders.bat", exe)
+	}
+	if cfg.Bind && cfg.AdapterGUID != "" {
+		ip := w.AdapterIPv4(cfg.AdapterGUID)
+		if ip == "" {
+			return "", fmt.Errorf("slot adapter has no IPv4 to bind")
+		}
+		fbi := w.FindForceBindIP()
+		if fbi == "" {
+			return "", fmt.Errorf("ForceBindIP64.exe not found - place it next to this tool or on PATH")
+		}
+		cmd := exec.Command(fbi, ip, exe)
+		cmd.Dir = folder
+		if err := cmd.Start(); err != nil {
+			return "", err
+		}
+		return "Launch requested via ForceBindIP " + ip, nil
+	}
+	cmd := exec.Command(exe)
+	cmd.Dir = folder
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	return "Launch requested", nil
+}
+
+func (w *winBackend) OpenSystemPage(page string) error {
+	var cmd *exec.Cmd
+	switch page {
+	case "proxy":
+		cmd = exec.Command("explorer", "ms-settings:network-proxy")
+	case "adapters":
+		cmd = exec.Command("rundll32", "shell32.dll,Control_RunDLL", "ncpa.cpl")
+	default:
+		return fmt.Errorf("unknown page")
+	}
+	return cmd.Start()
+}

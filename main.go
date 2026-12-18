@@ -1,0 +1,408 @@
+package main
+
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"runtime"
+	"sort"
+	"sync"
+	"time"
+)
+
+//go:embed index.html
+var indexHTML []byte
+
+var (
+	backend Backend
+
+	mu          sync.Mutex
+	slots       map[string]*SlotConfig
+	events      []string
+	history     []sample
+	prevCPU     = map[uint32]cpuSample{}
+	proxyBackup *ProxyState
+	lastScan    []Proc
+	lastTotalCPU *float64
+	lastTotalMem float64
+)
+
+type cpuSample struct {
+	at  time.Time
+	cpu float64
+}
+
+type sample struct {
+	T   int64    `json:"t"`
+	CPU *float64 `json:"cpu"`
+	Mem float64  `json:"mem"`
+}
+
+func logEvent(format string, args ...interface{}) {
+	mu.Lock()
+	defer mu.Unlock()
+	events = append([]string{time.Now().Format("15:04:05") + "    " + fmt.Sprintf(format, args...)}, events...)
+	if len(events) > 200 {
+		events = events[:200]
+	}
+}
+
+// scanProcesses takes raw samples, computes CPU%, updates history.
+func scanProcesses() ([]Proc, *float64, float64) {
+	raw, err := backend.Processes()
+	if err != nil {
+		return nil, nil, 0
+	}
+	now := time.Now()
+	var out []Proc
+	var totalCPU float64
+	allCPU := true
+	var totalMem float64
+	for _, r := range raw {
+		p := Proc{
+			PID: r.PID, Name: r.Name, Path: r.Path,
+			Slot:   slotOfPath(r.Path),
+			MemMB:  r.MemMB, Uptime: fmtUptime(float64(now.Unix() - r.CreateUnix)),
+			HasWindow: r.HasWindow,
+		}
+		if prev, ok := prevCPU[r.PID]; ok {
+			dt := now.Sub(prev.at).Seconds()
+			if dt > 0.2 {
+				cpu := 100 * (r.CPUTime - prev.cpu) / dt / float64(runtime.NumCPU())
+				if cpu < 0 {
+					cpu = 0
+				}
+				if cpu > 100 {
+					cpu = 100
+				}
+				p.CPU = &cpu
+			}
+		}
+		if p.CPU == nil {
+			allCPU = false
+		} else {
+			totalCPU += *p.CPU
+		}
+		totalMem += p.MemMB
+		prevCPU[r.PID] = cpuSample{at: now, cpu: r.CPUTime}
+		out = append(out, p)
+	}
+	// drop vanished pids
+	seen := map[uint32]bool{}
+	for _, p := range out {
+		seen[p.PID] = true
+	}
+	for pid := range prevCPU {
+		if !seen[pid] {
+			delete(prevCPU, pid)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].PID < out[j].PID })
+	if !allCPU || len(out) == 0 {
+		return out, nil, totalMem
+	}
+	return out, &totalCPU, totalMem
+}
+
+// sampler runs every 2s to keep history + CPU deltas warm.
+func sampler() {
+	for {
+		procs, cpu, mem := scanProcesses()
+		mu.Lock()
+		lastScan, lastTotalCPU, lastTotalMem = procs, cpu, mem
+		history = append(history, sample{T: time.Now().Unix(), CPU: cpu, Mem: mem})
+		if len(history) > 180 {
+			history = history[len(history)-180:]
+		}
+		mu.Unlock()
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func status() Status {
+	mu.Lock()
+	defer mu.Unlock()
+	ads, _ := backend.Adapters()
+	sl := map[string]SlotConfig{}
+	for k, v := range slots {
+		sl[k] = *v
+	}
+	ev := make([]string, len(events))
+	copy(ev, events)
+	return Status{
+		Mode: backend.Platform(), Admin: backend.IsAdmin(), Time: time.Now().Format("15:04:05"),
+		Procs: lastScan, TotalCPU: lastTotalCPU, TotalMemMB: lastTotalMem,
+		Adapters: ads, Proxy: backend.ReadProxy(), Slots: sl, Events: ev,
+		ForceBindIP: backend.FindForceBindIP(), Platform: runtime.GOOS,
+	}
+}
+
+// ---------- HTTP ----------
+
+func writeJSON(w http.ResponseWriter, v interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func apiFail(w http.ResponseWriter, msg string) {
+	writeJSON(w, map[string]string{"error": msg})
+}
+
+func apiOK(w http.ResponseWriter, msg string) {
+	writeJSON(w, map[string]string{"ok": msg})
+}
+
+func handleOpen(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Slot string `json:"slot"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Slot == "" {
+		apiFail(w, "bad request")
+		return
+	}
+	cfg := slots[req.Slot]
+	if cfg == nil {
+		cfg = &SlotConfig{}
+	}
+	// Apply the slot's proxy just before launch; restore after the hold time.
+	if cfg.AtLaunch && cfg.Proxy != "" {
+		backup := backend.ReadProxy()
+		if err := backend.ApplyProxy(cfg.Proxy); err != nil {
+			logEvent("%s    proxy apply failed: %s", req.Slot, err)
+		} else {
+			logEvent(req.Slot+"    proxy %s applied for %ds", cfg.Proxy, cfg.HoldSec)
+			go func(snap ProxyState, hold int, slot string) {
+				time.Sleep(time.Duration(hold) * time.Second)
+				if err := backend.RestoreProxy(snap); err == nil {
+					logEvent("%s    Windows proxy restored", slot)
+				}
+			}(backup, cfg.HoldSec, req.Slot)
+		}
+	}
+	msg, err := backend.OpenGame(req.Slot, *cfg)
+	if err != nil {
+		apiFail(w, err.Error())
+		return
+	}
+	logEvent("%s    %s", req.Slot, msg)
+	apiOK(w, msg)
+}
+
+func handleStop(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Slot string `json:"slot"`
+		PID  uint32 `json:"pid"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	var targets []uint32
+	if req.PID != 0 {
+		targets = []uint32{req.PID}
+	} else {
+		raw, _ := backend.Processes()
+		for _, p := range raw {
+			if req.Slot == "all" || slotOfPath(p.Path) == req.Slot {
+				targets = append(targets, p.PID)
+			}
+		}
+	}
+	if len(targets) == 0 {
+		apiFail(w, "no running process")
+		return
+	}
+	for _, pid := range targets {
+		if err := backend.Kill(pid); err != nil {
+			logEvent("PID %d    kill failed: %s", pid, err)
+		} else {
+			logEvent("PID %d    terminated", pid)
+		}
+	}
+	apiOK(w, fmt.Sprintf("terminated %d process(es)", len(targets)))
+}
+
+func handleSlot(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Slot string     `json:"slot"`
+		Cfg  SlotConfig `json:"cfg"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || slots[req.Slot] == nil {
+		apiFail(w, "bad request")
+		return
+	}
+	if req.Cfg.HoldSec < 5 {
+		req.Cfg.HoldSec = 5
+	}
+	mu.Lock()
+	slots[req.Slot] = &req.Cfg
+	mu.Unlock()
+	saveSlots(slots)
+	apiOK(w, "saved")
+}
+
+func handleMAC(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		GUID string `json:"guid"`
+		MAC  string `json:"mac"` // "" restores hardware MAC
+		Slot string `json:"slot"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.GUID == "" {
+		apiFail(w, "bad request")
+		return
+	}
+	if !backend.IsAdmin() {
+		apiFail(w, "Administrator required - restart elevated")
+		return
+	}
+	mac := ""
+	if req.MAC != "" {
+		m, err := normalizeMAC(req.MAC)
+		if err != nil {
+			apiFail(w, err.Error())
+			return
+		}
+		mac = m
+	}
+	if err := backend.SetAdapterMAC(req.GUID, mac); err != nil {
+		apiFail(w, err.Error())
+		return
+	}
+	msg := "hardware MAC restored"
+	if mac != "" {
+		msg = "MAC set to " + mac
+	}
+	if req.Slot != "" {
+		msg = req.Slot + "  " + msg
+	}
+	logEvent("%s", msg)
+	apiOK(w, msg)
+}
+
+func handleProxy(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Server  string `json:"server"`
+		Restore bool   `json:"restore"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	mu.Lock()
+	backup := proxyBackup
+	if backup == nil {
+		b := backend.ReadProxy()
+		backup = &b
+		proxyBackup = backup
+	}
+	mu.Unlock()
+	if req.Restore || req.Server == "" {
+		if err := backend.RestoreProxy(*backup); err != nil {
+			apiFail(w, err.Error())
+			return
+		}
+		logEvent("Windows proxy restored")
+		apiOK(w, "proxy restored")
+		return
+	}
+	if err := backend.ApplyProxy(req.Server); err != nil {
+		apiFail(w, err.Error())
+		return
+	}
+	logEvent("Windows proxy set to %s", req.Server)
+	apiOK(w, "proxy applied: " + req.Server)
+}
+
+func handleElevate(w http.ResponseWriter, r *http.Request) {
+	if backend.IsAdmin() {
+		apiOK(w, "already elevated")
+		return
+	}
+	if err := backend.Elevate(); err != nil {
+		apiFail(w, err.Error())
+		return
+	}
+	apiOK(w, "relaunching as administrator - close this window")
+	go func() { time.Sleep(2 * time.Second); os.Exit(0) }()
+}
+
+func handleSysPage(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Page string `json:"page"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := backend.OpenSystemPage(req.Page); err != nil {
+		apiFail(w, err.Error())
+		return
+	}
+	apiOK(w, "opened")
+}
+
+func handleStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, status())
+}
+
+func handleHistory(w http.ResponseWriter, r *http.Request) {
+	mu.Lock()
+	pts := make([]sample, len(history))
+	copy(pts, history)
+	mu.Unlock()
+	writeJSON(w, map[string]interface{}{"points": pts})
+}
+
+func handleRandomMAC(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]string{"mac": randomMAC()})
+}
+
+func openBrowser(url string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case "darwin":
+		cmd = exec.Command("open", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	_ = cmd.Start()
+}
+
+func main() {
+	backend = newBackend()
+	slots = loadSlots()
+	go sampler()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(indexHTML)
+	})
+	mux.HandleFunc("/api/status", handleStatus)
+	mux.HandleFunc("/api/history", handleHistory)
+	mux.HandleFunc("/api/randommac", handleRandomMAC)
+	mux.HandleFunc("/api/open", handleOpen)
+	mux.HandleFunc("/api/stop", handleStop)
+	mux.HandleFunc("/api/slot", handleSlot)
+	mux.HandleFunc("/api/mac", handleMAC)
+	mux.HandleFunc("/api/proxy", handleProxy)
+	mux.HandleFunc("/api/elevate", handleElevate)
+	mux.HandleFunc("/api/syspage", handleSysPage)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:47190")
+	if err != nil {
+		ln, err = net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	url := "http://" + ln.Addr().String()
+	fmt.Printf("DarkStory Sessions  /  %s  (%s mode)\n", url, backend.Platform())
+	logEvent("monitor started  /  %s", url)
+	if len(os.Args) < 2 || os.Args[1] != "-no-browser" {
+		go openBrowser(url)
+	}
+	_ = http.Serve(ln, mux)
+}

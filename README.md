@@ -1,84 +1,86 @@
-# DarkStory NewBorn — เปิดหลายจอ
+# DarkStory NewBorn — เปิดหลายจอ + Session Network
 
-ชุดเครื่องมือเปิดเกม DarkStory NewBorn หลายจอบนเครื่องเดียว ด้วยตัวเกมทางการ ไม่ใช่อีมูเลเตอร์
+เครื่องมือเปิดเกม DarkStory NewBorn หลายจอบนเครื่องเดียว (ตัวเกมทางการ ไม่ใช่อีมูเลเตอร์)
+พร้อมจัดการ network แยกต่อจอ — MAC Address และ Proxy ต่อ session
 
-- **บน Windows (PC client ทางการ)**: อ่านคู่มือด้านล่าง — ใช้ไฟล์ `.bat` ใน repo นี้
-- **บน Android (มือถือจริง)**: อ่าน [README_ANDROID.md](README_ANDROID.md) — เปิดได้ 2-3 instance ผ่านแอปคู่ + Work Profile
+## โปรแกรมหลัก: `DarkStorySessions.exe`
 
-## วิธีดาวน์โหลดชุดนี้ไปใช้
+- Go + Web UI — รัน exe แล้วเปิด browser ที่ `http://127.0.0.1:47190`
+- ไฟล์เดียว ไม่ต้องลง .NET / ไม่ต้องติดตั้งอะไร
+- โหลด exe ได้จากหน้า **Releases** ของ repo นี้
 
-กดปุ่ม **Code → Download ZIP** บนหน้า repo แล้วแตกไฟล์บนเครื่อง Windows ได้เลย
+### ฟีเจอร์
 
----
+| ฟีเจอร์ | สถานะ |
+|---|---|
+| เปิดเกมหลายจอ DS1 / DS2 | ✅ |
+| สลับไปยังหน้าต่างเกมที่เปิดอยู่ | ✅ |
+| แสดง PID แยกแต่ละจอ | ✅ |
+| ตรวจสอบ CPU และ RAM แต่ละจอ | ✅ |
+| แสดง MAC Address และ IP Address | ✅ |
+| เปิดหน้าจัดการ Proxy ของ Windows | ✅ |
+| เปิดหน้าจัดการ Network Adapter | ✅ |
+| เปลี่ยน MAC Address แยกแต่ละจอ | ✅ (ตาม adapter ที่ assign ให้จอนั้น) |
+| กำหนด Proxy แยกแต่ละจอ | ✅ (apply ตอนเปิดเกม แล้ว restore คืน) |
+| Bind จอเข้ากับ adapter เฉพาะ (ForceBindIP) | ✅ (ถ้ามี ForceBindIP64.exe) |
 
-# เปิด DarkStory NewBorn หลายจอบน Windows
+### เปลี่ยน MAC แยกแต่ละจอ — สิ่งที่ต้องเข้าใจ
 
-ชุดไฟล์สำหรับเครื่อง Windows — ก็อปทั้งโฟลเดอร์นี้ไปไว้ที่เครื่อง Windows แล้วทำตามขั้นตอน
+MAC Address เป็นของ **network adapter** ไม่ใช่ของหน้าต่างเกม
+ดังนั้น "เปลี่ยน MAC แยกแต่ละจอ" = ให้แต่ละจอใช้คนละ adapter
 
-> **กติกาทางการเกม:** จำกัด **2 จอต่อเครื่อง** (นับรวมบอทออฟไลน์) · ห้าม emulator/VM ·
-> บอทออฟไลน์ 1 ID ต่อเครื่อง — เปิดเกิน limit = เซิร์ฟเวอร์เตะ (LOGIN_NACK 60)
-> อยากได้จอเพิ่มต้องเพิ่มเครื่องจริง
+1. เลือก adapter ของแต่ละจอใน dropdown ของการ์ด DS1 / DS2
+   - ถ้ามีการ์ดเน็ตเดียว → ทั้งสองจอเห็น MAC เดียวกันอยู่ดี (ข้อจำกัดของ Windows)
+   - อยากได้ MAC คนละตัวจริงๆ → เพิ่ม adapter: USB Ethernet, Wi-Fi, หรือติดตั้ง virtual NIC
+2. ใส่ MAC (หรือกด **Random** ให้สุ่มแบบ locally-administered `x2:..`) → กด **Apply**
+   - ต้องเปิดโปรแกรมแบบ **Administrator** (กดปุ่ม "Restart as admin" ได้)
+   - adapter จะดับไปแป๊บนึงตอนเปลี่ยน — ปกติ
+3. **Reset** = ลบ override กลับไปใช้ MAC จากโรงงาน
 
-## สิ่งที่ต้องเตรียม
+### Proxy แยกแต่ละจอ — สิ่งที่ต้องเข้าใจ
 
-1. เครื่อง Windows 10/11 (64 บิต)
-2. พื้นที่ว่าง ~2 GB (โฟลเดอร์เกม ~734 MB x 2 จอ)
-3. ID เกม 2 อันต่อเครื่อง — สมัครที่ https://www.ds-newborn.com
-4. ไฟล์เกม `DarkStoryNewBorn_PC_x.x.xx_full.zip` โหลดจากหน้า Download ของเว็บเกม (ลิงก์ MediaFire ทางการ)
+Windows proxy เป็น per-user (ใช้ร่วมกันทั้งเครื่อง) โปรแกรมเลยทำแบบนี้แทน:
 
-## ขั้นตอน
+- ตั้งค่า proxy ของแต่ละจอในการ์ด → เปิดจอนั้น → โปรแกรม **set Windows proxy ตามจอนั้นก่อนเปิดเกม** แล้ว **restore ค่าเดิมหลังผ่านไป N วินาที** (ตั้งได้ใน hold)
+- ได้ผลถ้าเกมอ่านค่า proxy ตอน start (login/update ผ่าน HTTPS มักจะผ่าน proxy)
+- ⚠️ ถ้าเกมใช้ raw socket ตรงๆ จะ **ไม่ผ่าน HTTP proxy** — ถ้าต้องการบังคับทุก traffic ของจอไป proxy จริงๆ ต้องใช้ proxifier (เช่น Proxifier/ProxyCap/Proxifyre) หรือเปิดแต่ละจอด้วย Windows user คนละคน
+- ปุ่ม **Set Windows proxy / Restore** ใต้ตาราง proxy สำหรับ set ทันทีแบบ manual
 
-### 1) แตกไฟล์เกม
+### Bind adapter ต่อจอ (ForceBindIP)
 
-- คลิกขวา zip → **Extract All** → แตกไป `C:\Games`
-- จะได้ `C:\Games\DarkStory NewBorn\` ข้างในมี `DarkStory NewBorn.exe`
-- **ห้าม**รัน exe จากใน zip ตรงๆ
+ถ้าอยากให้จอออกเน็ตผ่าน adapter เฉพาะจริงๆ (source IP/MAC ต่างกัน):
 
-### 2) ทดสอบเปิดจอแรกก่อน
+1. โหลด **ForceBindIP** (freeware) แล้ววาง `ForceBindIP64.exe` ไว้ข้าง `DarkStorySessions.exe`
+2. ติ๊ก **bind adapter (ForceBindIP)** ในการ์ดจอ + เลือก adapter
+3. กด Open — เกมจะถูกเปิดผ่าน `ForceBindIP64.exe <ip> <exe>`
 
-- ดับเบิลคลิก `C:\Games\DarkStory NewBorn\DarkStory NewBorn.exe`
-- ถ้า Windows เตือนจอฟ้า → กด **More info → Run anyway**
-- ล็อกอินด้วย ID เทส → เข้าเกมได้ปกติ = ผ่าน
+หมายเหตุ: ForceBindIP ผูกกับ process ที่ launch เท่านั้น — ถ้า launcher ไป spawn ตัวเกมจริง (DarkstoryMobile) เป็น child อาจต้องตรวจว่า bind ติดหรือไม่
 
-### 3) สร้างโฟลเดอร์หลายชุด
+## วิธีใช้
 
-ดับเบิลคลิก **`1_setup_folders.bat`**
+```
+DarkStorySessions.exe         ← เปิดโปรแกรม (เปิด browser ให้อัตโนมัติ)
+```
 
-- ค่าเริ่มต้น: ก็อป `C:\Games\DarkStory NewBorn` ไปเป็น `C:\Games\DS1` และ `DS2` (ตาม limit 2 จอ/เครื่อง)
-- ถ้าโฟลเดอร์เกมอยู่ที่อื่น ให้เปิด cmd แล้วสั่ง:
-  ```
-  1_setup_folders.bat "D:\path\to\DarkStory NewBorn" 5
-  ```
+- ตั้งค่าแต่ละจอ บันทึกอัตโนมัติลง `session-network.json` ข้าง exe
+- ถ้าจะเปลี่ยน MAC → เปิดด้วย "Restart as admin"
 
-### 4) เปิดทุกจอ
+## Build เอง
 
-ดับเบิลคลิก **`2_start_all.bat`**
+```bash
+go build -o DarkStorySessions.exe .          # บน Windows
+GOOS=windows GOARCH=amd64 go build .          # cross-compile จาก Mac/Linux
+```
 
-- เปิดเกมทีละจอ ห่างกัน 10 วินาที (กันเครื่องอืด)
-- เปลี่ยนจำนวนจอ/เวลาหน่วง: `2_start_all.bat 6 15` = 6 จอ ห่างกัน 15 วิ
-- แต่ละจอล็อกอินคนละ ID
+## ไฟล์เดิม (legacy)
 
-### 5) ปิดทุกจอทีเดียว
+- `1_setup_folders.bat` — ก็อปโฟลเดอร์เกมเป็น DS1, DS2
+- `2_start_all.bat` — เปิดเกมทุกจอ (ใช้แทนปุ่ม Open ในโปรแกรมได้)
+- `3_stop_all.bat` — ปิดเกมทุกจอ
+- `PerformanceMonitor.cs` + `build_sessions.bat` — monitor ตัวเก่า (C# WinForms)
+- `2b_start_sandboxie.bat` — ห้ามใช้ เกมตรวจจับ Sandboxie ได้
 
-ดับเบิลคลิก **`3_stop_all.bat`**
+## กติกาทางการเกม
 
-## ถ้าเปิดจอที่ 2 ไม่ได้
-
-**ห้ามใช้ Sandboxie** — แกะโค้ดเกมแล้วเจอว่าเช็ค `SbieDll.dll` โดยชื่อ ตั้ง `FlagSandbox` แล้วเซิร์ฟเวอร์ปฏิเสธ
-
-ถ้าจอ 2 ไม่ขึ้น แปลว่าเกมล็อกฝั่งเซิร์ฟเวอร์ (client limit) — ดูหัวข้อถัดไป
-
-## สิ่งที่เจอจากการแกะโค้ดเกม (1.0.29)
-
-- เกมมีระบบ **ClientGuard**: เก็บ fingerprint เครื่อง + flag สภาพแวดล้อมส่งเซิร์ฟเวอร์
-- ตรวจ: `FlagEmulator` `FlagCloner` `FlagVm` `FlagSandbox` `FlagNoId`
-- PC: เช็ค PCI vendor (vbox/vmware/xen), เช็ค process ต้องห้าม (bluestacks/mumu/ldplayer/nox/memu/x64dbg/ollydbg/rpe.exe)
-- **ไม่พบ mutex** กันเปิดซ้อนในโค้ด → เปิดหลายจอฝั่ง client น่าจะผ่าน
-- **เซิร์ฟเวอร์มี client limit** — ล็อกอินเกินจำนวนที่กำหนดต่อ IP = `LOGIN_NACK 60` "client limit: max" → เตะออก
-- สรุป: เปิดกี่จอก็ได้ แต่**ล็อกอินได้เท่าที่เซิร์ฟเวอร์อนุญาต** — ตัวเลขจริงต้องเทส
-
-## ข้อควรระวัง
-
-- ตัว PC client เป็นช่องทางทางการ ไม่ใช่อีมูเลเตอร์ — ไม่โดนระบบตรวจจับอีมูเลเตอร์แน่นอน
-- แต่การเปิดหลาย ID พร้อมกันอาจขัดกติกาเซิร์ฟเวอร์ — เช็คประกาศทีมงานในแฟนเพจก่อน เสี่ยงแบนถ้าเขาห้าม multi-client
-- เกมอัปเดตเวอร์ชันใหม่ → โหลด zip ใหม่ แตกโฟลเดอร์ใหม่ แล้วรัน `1_setup_folders.bat` อีกรอบ (ลบ DS1-DS2 เก่าก่อน หรือแตกทับ)
+จำกัด **2 จอต่อเครื่อง** (นับรวมบอทออฟไลน์) · ห้าม emulator/VM · ล็อกอินเกิน limit =
+เซิร์ฟเวอร์เตะ (`LOGIN_NACK 60`) — เปิดเกินเสี่ยงแบน เช็คประกาศทีมงานก่อน
