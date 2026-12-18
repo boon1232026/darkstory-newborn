@@ -2,6 +2,11 @@
 
 เป้าหมาย: เกม 2-3 instance บนเครื่องเดียว โดยไม่ใช้ container app (เสี่ยงตรวจจับ)
 
+> ⚠️ **ผลแกะโค้ดจริง (v1.0.29):** เกมเช็ค path ติดตั้ง `/data/user/[0-9]+/` — clone ทุกชนิด
+> (App Twin, Work Profile, Shelter, Island, Parallel Space) ลงใต้ user 10+ เสมอ → มีโอกาสโดน
+> `FlagCloner` เช็คเพิ่มอีกชั้นด้วย package: Parallel Space, VirtualApp, VMOS, Excelliance ฯลฯ
+> ทางปลอดภัยเดียวคือ **instance บน user หลัก (ลงปกติ)** — ส่วนจอ 2-3 ต้องเทสเอาว่าเกมบล็อกหรือแค่ flag
+
 ## สเปคที่เกี่ยวข้อง
 
 - Huawei P30 — Kirin 980, RAM 6 GB, EMUI (มี Play Store ปกติ)

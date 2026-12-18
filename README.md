@@ -58,13 +58,20 @@
 
 ดับเบิลคลิก **`3_stop_all.bat`**
 
-## ถ้าเปิดจอที่ 2 ไม่ได้ (เกมล็อกตัวเดียว)
+## ถ้าเปิดจอที่ 2 ไม่ได้
 
-เกมบางตัวสร้าง mutex ไม่ให้รันซ้อน — แก้ด้วย **Sandboxie Plus** (ฟรี):
+**ห้ามใช้ Sandboxie** — แกะโค้ดเกมแล้วเจอว่าเช็ค `SbieDll.dll` โดยชื่อ ตั้ง `FlagSandbox` แล้วเซิร์ฟเวอร์ปฏิเสธ
 
-1. ติดตั้ง Sandboxie Plus จาก https://sandboxie-plus.com
-2. สร้าง Sandbox ชื่อ `DS1` ถึง `DS5` (ในโปรแกรม: Sandbox → Create New Box)
-3. ใช้ **`2b_start_sandboxie.bat`** แทนไฟล์ข้อ 4 — แต่ละจอจะรันใน sandbox แยกกัน
+ถ้าจอ 2 ไม่ขึ้น แปลว่าเกมล็อกฝั่งเซิร์ฟเวอร์ (client limit) — ดูหัวข้อถัดไป
+
+## สิ่งที่เจอจากการแกะโค้ดเกม (1.0.29)
+
+- เกมมีระบบ **ClientGuard**: เก็บ fingerprint เครื่อง + flag สภาพแวดล้อมส่งเซิร์ฟเวอร์
+- ตรวจ: `FlagEmulator` `FlagCloner` `FlagVm` `FlagSandbox` `FlagNoId`
+- PC: เช็ค PCI vendor (vbox/vmware/xen), เช็ค process ต้องห้าม (bluestacks/mumu/ldplayer/nox/memu/x64dbg/ollydbg/rpe.exe)
+- **ไม่พบ mutex** กันเปิดซ้อนในโค้ด → เปิดหลายจอฝั่ง client น่าจะผ่าน
+- **เซิร์ฟเวอร์มี client limit** — ล็อกอินเกินจำนวนที่กำหนดต่อ IP = `LOGIN_NACK 60` "client limit: max" → เตะออก
+- สรุป: เปิดกี่จอก็ได้ แต่**ล็อกอินได้เท่าที่เซิร์ฟเวอร์อนุญาต** — ตัวเลขจริงต้องเทส
 
 ## ข้อควรระวัง
 
