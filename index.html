@@ -32,7 +32,9 @@ label.cb { display:inline-flex; gap:5px; align-items:center; color:var(--text); 
 .dashboard { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:14px; }
 @media (max-width:900px){ .dashboard{grid-template-columns:1fr;} }
 .col { min-width:0; }
-#procs td, #adapters td { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:200px; }
+#procs td, #adapters td, #vms td { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:230px; }
+#vms input[type=text] { width:130px; }
+table td:last-child { white-space:nowrap; }
 #events { height:120px; }
 .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:0; }
 .tab { padding:9px 20px; border:1px solid var(--line); border-bottom:none;
@@ -60,7 +62,9 @@ th { text-align:left; color:var(--mint); font-weight:600; padding:6px 8px;
 td { padding:6px 8px; border-bottom:1px solid var(--line); color:var(--text); }
 td.dim { color:var(--dim); }
 .mono { font-family:"Consolas",monospace; }
-.panel-title { color:var(--mint); font-weight:600; letter-spacing:1px; margin:18px 0 8px; font-size:13px; }
+.panel-title { color:var(--mint); font-weight:600; letter-spacing:1px; margin:18px 0 8px; font-size:13px;
+               display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.panel-title > span { margin-left:auto; float:none; }
 canvas#chart { width:100%; height:150px; background:var(--panel); border:1px solid var(--line);
                border-radius:8px; }
 #events { background:var(--panel); border:1px solid var(--line); border-radius:8px;
@@ -72,8 +76,10 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
          display:flex; align-items:flex-start; justify-content:center;
          padding:30px 16px 40px; overflow-y:auto; }
 .modal-box { background:var(--bg); border:1px solid var(--line); border-radius:10px;
-             width:100%; max-width:1150px; padding:0 18px 18px;
+             width:100%; max-width:1240px; padding:0 20px 20px;
              box-shadow:0 14px 60px rgba(0,0,0,.65); }
+.modal-box .card { margin-bottom:0; }
+.modal-box .dashboard { align-items:start; }
 .modal-head { display:flex; align-items:center; justify-content:space-between;
               padding:12px 2px 2px; color:var(--mint); font-weight:700;
               font-size:15px; letter-spacing:1px; }
@@ -147,9 +153,9 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
 <div id="vmPanel" class="modal" style="display:none" onclick="if(event.target===this)toggleVM()">
 <div class="modal-box">
 <div class="modal-head">เครื่องเสมือน (VM) <button onclick="toggleVM()">✕ ปิด</button></div>
-<div class="dashboard" style="margin-top:6px"><div class="col" style="flex:1 1 100%">
+<div class="dashboard" style="margin-top:6px"><div class="col" style="grid-column:1/-1">
 <div class="panel-title" style="margin-top:0">เครื่องเสมือน (VMware) — แต่ละ VM = fingerprint แยก = เพิ่มได้อีก 2 จอ/ตัว
-  <span style="float:right"><button onclick="toggleNewVM()">+ สร้าง VM เปล่า</button></span></div>
+  <span><button onclick="toggleNewVM()">+ สร้าง VM เปล่า</button></span></div>
 <div class="card" id="newVMBox" style="display:none">
   <div class="row">
     <input id="nvm-name" placeholder="ชื่อ VM เช่น DSVM1" style="width:120px">
