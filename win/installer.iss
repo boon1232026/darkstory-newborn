@@ -18,8 +18,8 @@ UninstallDisplayIcon={app}\{#MyAppExe}
 PrivilegesRequired=lowest
 
 [Files]
-Source: "DarkStorySessions.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "vm\*"; DestDir: "{app}\vm"; Flags: recursesubdirs skipifsourcedoesntexist
+Source: "..\DarkStorySessions.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\vm\*"; DestDir: "{app}\vm"; Flags: recursesubdirs skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\DarkStory Sessions"; Filename: "{app}\{#MyAppExe}"

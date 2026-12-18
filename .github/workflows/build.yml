@@ -29,7 +29,7 @@ jobs:
           name: DarkStorySessions-windows
           path: |
             DarkStorySessions.exe
-            Output\DarkStorySessions-Setup.exe
+            win\Output\DarkStorySessions-Setup.exe
 
   mac:
     runs-on: macos-latest
