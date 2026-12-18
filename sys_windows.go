@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -576,6 +577,79 @@ func (w *winBackend) RemoveTunnel(name string) (string, error) {
 		return "", fmt.Errorf("wireguard: %s (%v)", strings.TrimSpace(string(out)), err)
 	}
 	return "tunnel " + name + " removed", nil
+}
+
+// ---------- VMware Workstation VMs ----------
+
+func (w *winBackend) FindVMRun() string {
+	for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles")} {
+		if base == "" {
+			continue
+		}
+		for _, sub := range []string{
+			`VMware\VMware Workstation\vmrun.exe`,
+			`VMware\VMware Player\vmrun.exe`,
+		} {
+			p := filepath.Join(base, sub)
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
+		}
+	}
+	if p, err := exec.LookPath("vmrun.exe"); err == nil {
+		return p
+	}
+	return ""
+}
+
+var vmxLine = regexp.MustCompile(`vmlist\d+\.config\s*=\s*"([^"]+\.vmx)"`)
+
+// VMs lists VMs registered in the VMware Workstation inventory and marks
+// which are running (via vmrun list).
+func (w *winBackend) VMs() ([]VMInfo, error) {
+	out := []VMInfo{}
+	inv := filepath.Join(os.Getenv("APPDATA"), "VMware", "inventory.vmls")
+	if data, err := os.ReadFile(inv); err == nil {
+		for _, m := range vmxLine.FindAllStringSubmatch(string(data), -1) {
+			p := m[1]
+			out = append(out, VMInfo{
+				Name: strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)),
+				Path: p,
+			})
+		}
+	}
+	if vr := w.FindVMRun(); vr != "" {
+		if data, err := exec.Command(vr, "-T", "ws", "list").Output(); err == nil {
+			running := map[string]bool{}
+			for _, line := range strings.Split(string(data), "\n") {
+				line = strings.TrimSpace(line)
+				if strings.HasSuffix(strings.ToLower(line), ".vmx") {
+					running[line] = true
+				}
+			}
+			for i := range out {
+				out[i].Running = running[out[i].Path]
+			}
+		}
+	}
+	return out, nil
+}
+
+// VMControl starts/stops a VM headlessly through vmrun.
+func (w *winBackend) VMControl(path, action string) error {
+	vr := w.FindVMRun()
+	if vr == "" {
+		return fmt.Errorf("vmrun.exe not found - install VMware Workstation")
+	}
+	args := []string{"-T", "ws", action, path}
+	if action == "start" {
+		args = append(args, "nogui")
+	}
+	out, err := exec.Command(vr, args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("vmrun: %s (%v)", strings.TrimSpace(string(out)), err)
+	}
+	return nil
 }
 
 func (w *winBackend) DetectSlots() []string {

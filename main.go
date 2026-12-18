@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -153,14 +154,17 @@ func status() Status {
 	}
 	ev := make([]string, len(events))
 	copy(ev, events)
-	return Status{
+	st := Status{
 		Mode: backend.Platform(), Admin: backend.IsAdmin(), Time: time.Now().Format("15:04:05"),
 		Procs: lastScan, TotalCPU: lastTotalCPU, TotalMemMB: lastTotalMem,
 		Adapters: ads, Proxy: backend.ReadProxy(), Slots: sl, Events: ev,
 		ForceBindIP: backend.FindForceBindIP(), WireGuard: backend.FindWireGuard(),
+		VMRun:       backend.FindVMRun(),
 		Platform:    runtime.GOOS,
 		Fingerprint: backend.Fingerprint(),
 	}
+	st.VMs, _ = backend.VMs()
+	return st
 }
 
 // ---------- HTTP ----------
@@ -440,6 +444,24 @@ func handleTunnel(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, msg)
 }
 
+func handleVM(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path   string `json:"path"`
+		Action string `json:"action"` // "start" | "stop"
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Path == "" ||
+		(req.Action != "start" && req.Action != "stop") {
+		apiFail(w, "bad request")
+		return
+	}
+	if err := backend.VMControl(req.Path, req.Action); err != nil {
+		apiFail(w, err.Error())
+		return
+	}
+	logEvent("VM %s %s", filepath.Base(req.Path), req.Action)
+	apiOK(w, "vm "+req.Action+" requested")
+}
+
 func handleProxy(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Server  string `json:"server"`
@@ -592,6 +614,7 @@ func main() {
 	mux.HandleFunc("/api/mac", handleMAC)
 	mux.HandleFunc("/api/adapter", handleAdapter)
 	mux.HandleFunc("/api/tunnel", handleTunnel)
+	mux.HandleFunc("/api/vm", handleVM)
 	mux.HandleFunc("/api/proxy", handleProxy)
 	mux.HandleFunc("/api/elevate", handleElevate)
 	mux.HandleFunc("/api/createslot", handleCreateSlot)

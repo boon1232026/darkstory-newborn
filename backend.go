@@ -91,6 +91,13 @@ type SlotConfig struct {
 	FakeID        bool   `json:"fakeID"`    // apply MachineID at launch
 }
 
+// VMInfo describes a VMware Workstation VM known to this machine.
+type VMInfo struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"` // .vmx path
+	Running bool   `json:"running"`
+}
+
 // IdentitySnapshot captures the registry machine-identity values so they can
 // be restored after a launch window.
 type IdentitySnapshot struct {
@@ -115,6 +122,8 @@ type Status struct {
 	Events      []string              `json:"events"`
 	ForceBindIP string                `json:"forceBindIP"`
 	WireGuard   string                `json:"wireguard"`
+	VMRun       string                `json:"vmrun"`
+	VMs         []VMInfo              `json:"vms"`
 	Platform    string                `json:"platform"`
 	Fingerprint string                `json:"fingerprint"`
 }
@@ -137,7 +146,10 @@ type Backend interface {
 	SetAdapterState(guid string, up bool) error // enable/disable adapter
 	AddTunnel(confPath string) (string, error)  // WireGuard tunnel from .conf
 	RemoveTunnel(name string) (string, error)
-	OpenSystemPage(page string) error // "proxy" | "adapters"
+	VMs() ([]VMInfo, error)              // registered VMware VMs + running state
+	VMControl(path, action string) error // "start" | "stop" via vmrun
+	FindVMRun() string                   // path to vmrun.exe, "" if missing
+	OpenSystemPage(page string) error    // "proxy" | "adapters"
 	FindForceBindIP() string
 	FindWireGuard() string // path to wireguard.exe, "" if missing
 	DetectSlots() []string

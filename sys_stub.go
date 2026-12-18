@@ -194,6 +194,27 @@ func (d *demoBackend) RemoveTunnel(name string) (string, error) {
 	return "", fmt.Errorf("tunnel %s not found", name)
 }
 
+var demoVMs = []VMInfo{
+	{Name: "DSVM1", Path: `D:\VMs\DSVM1\DSVM1.vmx`, Running: true},
+	{Name: "DSVM2", Path: `D:\VMs\DSVM2\DSVM2.vmx`, Running: false},
+}
+
+func (d *demoBackend) FindVMRun() string {
+	return `C:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe`
+}
+
+func (d *demoBackend) VMs() ([]VMInfo, error) { return demoVMs, nil }
+
+func (d *demoBackend) VMControl(path, action string) error {
+	for i := range demoVMs {
+		if demoVMs[i].Path == path {
+			demoVMs[i].Running = action == "start"
+			return nil
+		}
+	}
+	return fmt.Errorf("vm %s not found", path)
+}
+
 func (d *demoBackend) FindForceBindIP() string { return "" }
 
 var demoIdentity = IdentitySnapshot{

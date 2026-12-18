@@ -121,6 +121,15 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
   <div class="proxyinfo" id="wgState">…</div>
   <div id="wgList" style="margin-top:4px"></div>
 </div>
+
+<div class="panel-title">เครื่องเสมือน (VMware) — แต่ละ VM = fingerprint แยก = เพิ่มได้อีก 2 จอ/ตัว</div>
+<div class="card" style="padding:0; overflow:auto">
+<table><thead><tr>
+  <th>VM</th><th>พาธ .vmx</th><th>สถานะ</th><th></th>
+</tr></thead><tbody id="vms"></tbody></table></div>
+<div class="hint">ต้อง patch VM ด้วยสคริปต์ในโฟลเดอร์ <span class="mono">vm/</span> ก่อน (vm-hide-host + vm-hide-guest — ดู vm/README_VM.md)
+  และเปิด DarkStorySessions.exe แยกภายในแต่ละ VM — หน้านี้ควบคุมเฉพาะเครื่องที่โปรแกรมรันอยู่</div>
+<div class="proxyinfo" id="vmState"></div>
 </div>
 </div>
 </div>
@@ -257,6 +266,11 @@ function removeTunnel(name){
   if(!confirm(`ยกเลิก tunnel ${name}?\nadapter ของ tunnel จะหายไป`)) return;
   post('/api/tunnel',{action:'remove',name});
 }
+function vmCtl(path, action){
+  const msg = action==='start' ? `เปิด VM:\n${path}` : `ปิด VM (soft):\n${path}`;
+  if(!confirm(msg)) return;
+  post('/api/vm',{path,action});
+}
 function sysPage(p){ post('/api/syspage',{page:p}); }
 function elevate(){ post('/api/elevate',{}); }
 async function addSlot(){
@@ -358,6 +372,14 @@ function render(j){
     : 'wireguard: ไม่พบ — ติดตั้ง WireGuard for Windows ก่อน';
   $('#wgList').innerHTML = wgs.map(a=>
     `<span class="mono">${a.name}</span> <button style="padding:2px 8px" onclick="removeTunnel('${a.name}')">ยกเลิก</button>`).join('  ');
+
+  const vms=j.vms||[];
+  $('#vms').innerHTML=vms.map(v=>`<tr>
+    <td>${v.name||'?'}</td><td class="mono dim">${v.path||''}</td>
+    <td>${v.running?'<span style="color:var(--mint)">กำลังเปิด</span>':'ปิด'}</td>
+    <td><button style="padding:2px 8px" onclick="vmCtl('${v.path.replace(/\\/g,'\\\\')}','${v.running?'stop':'start'}')">${v.running?'ปิด':'เปิด'}</button></td>
+  </tr>`).join('') || '<tr><td colspan="4" class="dim">ไม่พบ VM ใน inventory ของ VMware — สร้าง VM ใน Workstation ก่อน</td></tr>';
+  $('#vmState').textContent = j.vmrun ? '' : 'vmrun: ไม่พบ — ติดตั้ง VMware Workstation ก่อน';
 
   const box=$('#events');
   box.innerHTML=(j.events||[]).map(e=>`<div>${e}</div>`).join('');
