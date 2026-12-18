@@ -23,7 +23,7 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
       - name: Build installer
-        run: iscc win\installer.iss
+        run: iscc /O"$PWD\Output" win\installer.iss
       - uses: actions/upload-artifact@v4
         with:
           name: DarkStorySessions-windows
