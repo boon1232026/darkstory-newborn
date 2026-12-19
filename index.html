@@ -312,10 +312,14 @@ function cardHTML(slot) {
         <label class="cb"><input type="checkbox" id="cfg-atLaunch-${slot}" ${c.atLaunch?'checked':''}> ใช้ proxy ตอนเปิด</label>
         <label class="cb">ค้างค่า <input type="number" id="cfg-hold-${slot}" value="${c.hold||45}" min="5" style="width:56px"> วิ</label>
         <label class="cb"><input type="checkbox" id="cfg-holdUntilExit-${slot}" ${c.holdUntilExit?'checked':''}> ค้างจนเกมปิด</label>
+      </div>
+      <div class="row">
+        <label class="cb"><b>เครื่องเสมือน #</b><input type="number" id="cfg-mgroup-${slot}" value="${c.machineGroup||0}" min="0" max="99" style="width:56px"></label>
+        <span class="hint" style="margin:0">0 = เครื่องจริง · เลขเดียวกัน = เครื่องเดียวกัน (แชร์โควตา 2 จอ) · คนละเลข = server เห็นคนละเครื่อง</span>
         <button class="primary sm" onclick="saveCfg('${slot}')">บันทึก</button>
       </div>
-      <div class="hint" style="margin-top:4px">เทสหลายจอ: ตั้ง <b>MAC + FakeID คนละค่าทุกจอ</b> → เปิดทีละจอ → ล็อกอินทันที
-        (เปลี่ยน MAC = ลิงก์สะดุ้งสั้นๆ จอที่เล่นอยู่อาจกระตุก อย่าเปลี่ยนบ่อย)</div>
+      <div class="hint" style="margin-top:4px">เครื่องเสมือน: patch fingerprint ใน dll ของจอนั้นให้ server เห็นเป็นเครื่องอื่น
+        (ทำตอนกดเปิดเกม — ปิดเกมก่อนเปลี่ยนเลข) เช่น DS1+DS2=0, DS3+DS4=1 → ล็อกอินได้ 4 จอ</div>
     </div>
 
     <div class="hint" style="margin-top:0">ลิมิตทางการ <b>2 จอ/เครื่อง</b> — จอบนเครื่องเดียวกันถูกนับเป็นเครื่องเดียวกันเสมอ
@@ -341,6 +345,7 @@ async function saveCfg(s){
     atLaunch: $('#cfg-atLaunch-'+s).checked,
     hold: +$('#cfg-hold-'+s).value||45,
     holdUntilExit: $('#cfg-holdUntilExit-'+s).checked,
+    machineGroup: +$('#cfg-mgroup-'+s).value||0,
     bind: (slots[s]&&slots[s].bind)||false,
   };
   post('/api/slot',{slot:s,cfg}, $('#msg-'+s));

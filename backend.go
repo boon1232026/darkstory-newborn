@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math/rand"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 )
 
 var slotNameRe = regexp.MustCompile(`^DS\d{1,3}$`)
@@ -97,6 +99,7 @@ type SlotConfig struct {
 	Bind          bool   `json:"bind"`
 	MachineID     string `json:"machineID"` // fake machine GUID for this slot
 	FakeID        bool   `json:"fakeID"`    // apply MachineID at launch
+	MachineGroup  int    `json:"machineGroup"` // virtual machine # (0 = real machine); slots sharing a group share the server fingerprint quota
 }
 
 // VMInfo describes a VMware Workstation VM known to this machine.
@@ -313,4 +316,64 @@ func saveSlots(m map[string]*SlotConfig) {
 	}
 	data, _ := json.MarshalIndent(out, "", "  ")
 	_ = os.WriteFile(slotsFile, data, 0644)
+}
+
+// ---------- virtual machine key (per-slot server fingerprint) ----------
+//
+// The game builds its login-limit key as sha256("DSCL1|" + deviceUniqueId)
+// inside DarkMobile.ClientFingerprint::Build. Rewriting that 6-char prefix in
+// the slot's own copy of Assembly-CSharp.dll makes the slot report a different
+// key while keeping flags/detail clean, so the server counts it as a separate
+// machine with its own 2-window quota. Slots given the same group number share
+// one virtual machine (and its quota); group 0 restores the stock prefix.
+
+const stockKeyPrefix = "DSCL1|"
+
+func utf16le(s string) []byte {
+	u := utf16.Encode([]rune(s))
+	b := make([]byte, len(u)*2)
+	for i, c := range u {
+		b[i*2] = byte(c)
+		b[i*2+1] = byte(c >> 8)
+	}
+	return b
+}
+
+func keyPrefixFor(group int) string {
+	if group <= 0 || group > 99 {
+		return stockKeyPrefix
+	}
+	return fmt.Sprintf("DSV%02d|", group)
+}
+
+func gameDLLPath(slot string) string {
+	return filepath.Join(GamesRoot, slot, "Game", "DarkstoryMobile_Data",
+		"Managed", "Assembly-CSharp.dll")
+}
+
+var vmKeyPrefixRe = regexp.MustCompile(`D\x00S\x00V\x00[0-9]\x00[0-9]\x00\|\x00`)
+
+// ensureMachineKey patches the slot's Assembly-CSharp.dll so it reports the
+// fingerprint key of virtual machine #group (0 = the real machine).
+// "" description means nothing changed.
+func ensureMachineKey(slot string, group int) (string, error) {
+	want := utf16le(keyPrefixFor(group))
+	p := gameDLLPath(slot)
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return "", err
+	}
+	if bytes.Contains(data, want) {
+		return "", nil
+	}
+	for _, cur := range append([][]byte{utf16le(stockKeyPrefix)}, vmKeyPrefixRe.FindAll(data, -1)...) {
+		if i := bytes.Index(data, cur); i >= 0 {
+			copy(data[i:i+len(cur)], want)
+			if err := os.WriteFile(p, data, 0644); err != nil {
+				return "", err
+			}
+			return keyPrefixFor(group), nil
+		}
+	}
+	return "", fmt.Errorf("key prefix site not found (different game build?)")
 }

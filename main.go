@@ -335,6 +335,11 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 		go watchLaunchRestore(req.Slot, proxySnap, cfg.Proxy, idSnap,
 			cfg.MachineID, cfg.HoldSec, cfg.HoldUntilExit)
 	}
+	if msg, err := ensureMachineKey(req.Slot, cfg.MachineGroup); err != nil {
+		logEvent("%s    machine-group %d: %s", req.Slot, cfg.MachineGroup, err)
+	} else if msg != "" {
+		logEvent("%s    machine key -> %s", req.Slot, msg)
+	}
 	msg, err := backend.OpenGame(req.Slot, *cfg)
 	if err != nil {
 		apiFail(w, err.Error())
