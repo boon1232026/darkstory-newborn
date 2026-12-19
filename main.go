@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -642,6 +644,63 @@ func handleVMIP(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, "saved")
 }
 
+// guestAPIs is the whitelist of API names that may be proxied into a
+// registered VM guest — the same endpoints the remote control panel uses.
+var guestAPIs = map[string]bool{
+	"status": true, "open": true, "stop": true, "createslot": true,
+}
+
+// handleGuest forwards a control call to a running VM guest's own monitor
+// (guestIP:47190). The IP must belong to a VM in the inventory so the page
+// can't be used as an open HTTP proxy.
+func handleGuest(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IP   string          `json:"ip"`
+		API  string          `json:"api"`
+		Body json.RawMessage `json:"body"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || !guestAPIs[req.API] {
+		apiFail(w, "bad request")
+		return
+	}
+	vms, _ := backend.VMs()
+	ok := false
+	mu.Lock()
+	for i := range vms {
+		if ip := vmIPs[vms[i].Path]; ip != "" {
+			vms[i].GuestIP = ip
+		}
+		if vms[i].Running && vms[i].GuestIP == req.IP {
+			ok = true
+		}
+	}
+	mu.Unlock()
+	if !ok {
+		apiFail(w, "guest not registered or not running")
+		return
+	}
+	url := "http://" + req.IP + ":47190/api/" + req.API
+	var resp *http.Response
+	var err error
+	if req.API == "status" {
+		resp, err = probeClient.Get(url)
+	} else {
+		body := req.Body
+		if len(body) == 0 {
+			body = []byte("{}")
+		}
+		resp, err = probeClient.Post(url, "application/json", bytes.NewReader(body))
+	}
+	if err != nil {
+		apiFail(w, "guest unreachable: "+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
+}
+
 func handleProxy(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Server  string `json:"server"`
@@ -824,6 +883,7 @@ func main() {
 	mux.HandleFunc("/api/vm/hide", handleVMHide)
 	mux.HandleFunc("/api/vm/create", handleVMCreate)
 	mux.HandleFunc("/api/vmip", handleVMIP)
+	mux.HandleFunc("/api/guest", handleGuest)
 	mux.HandleFunc("/api/proxy", handleProxy)
 	mux.HandleFunc("/api/elevate", handleElevate)
 	mux.HandleFunc("/api/createslot", handleCreateSlot)

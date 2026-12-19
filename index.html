@@ -104,6 +104,11 @@ tbody tr:hover td { background:rgba(63,224,176,.04); }
 tbody tr:last-child td { border-bottom:none; }
 td.dim, .dim { color:var(--dim); }
 td.empty { padding:22px 12px; text-align:center; color:var(--dim); font-size:12.5px; }
+.guestbox { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 12px;
+            margin:0 4px 8px; border-radius:10px; background:rgba(63,224,176,.04);
+            border:1px dashed rgba(63,224,176,.25); font-size:12.5px; }
+.gslot { display:inline-flex; align-items:center; gap:6px; padding:4px 8px;
+         border:1px solid var(--line); border-radius:8px; background:rgba(255,255,255,.02); }
 .mono { font-family:"Consolas",monospace; font-size:12.5px; }
 .panel-title { color:var(--mint); font-weight:700; letter-spacing:1.2px; margin:22px 0 10px;
                font-size:11.5px; text-transform:uppercase;
@@ -333,6 +338,46 @@ function vmSetIP(path, name){
   post('/api/vmip',{path,ip});
 }
 function openGuest(ip){ window.open('http://'+ip+':47190','_blank'); }
+
+// ---------- จอเกมภายใน guest (proxy ผ่าน host) ----------
+const guestCache = {};
+async function guestCall(ip, apiName, body){
+  return api('/api/guest', {ip, api:apiName, body});
+}
+async function guestPost(ip, apiName, body){
+  const j = await guestCall(ip, apiName, body);
+  if (j.error) toast(`VM ${ip}: ${j.error}`);
+  delete guestCache[ip];
+  refresh();
+}
+async function loadGuest(v){
+  const c = guestCache[v.guestIP];
+  if (c && Date.now()-c.t < 4000) { renderGuest(v, c.j); return; }
+  const j = await guestCall(v.guestIP, 'status');
+  if (j.error) { const el=$('#gp-'+v.name); if(el) el.innerHTML=`<span class="dim">guest ไม่ตอบ: ${j.error}</span>`; return; }
+  guestCache[v.guestIP] = {t:Date.now(), j};
+  renderGuest(v, j);
+}
+function renderGuest(v, j){
+  const el = $('#gp-'+v.name);
+  if (!el) return;
+  const procs = j.procs||[];
+  const names = [...new Set([...Object.keys(j.slots||{}), ...procs.map(p=>p.slot)])]
+    .sort((a,b)=>(parseInt(a.replace(/\D/g,''))||0)-(parseInt(b.replace(/\D/g,''))||0));
+  let mx = 0;
+  for (const n of names) { const x=parseInt(n.replace(/\D/g,''))||0; if(x>mx) mx=x; }
+  const rows = names.map(s=>{
+    const ps = procs.filter(p=>p.slot===s);
+    return `<span class="gslot"><b>${s}</b>`+
+      (ps.length ? `<span class="pill ok">เปิดอยู่</span>` : '')+
+      `<button class="sm" onclick="guestPost('${v.guestIP}','open',{slot:'${s}'})">เปิด/โฟกัส</button>`+
+      (ps.length ? `<button class="sm danger" onclick="guestPost('${v.guestIP}','stop',{slot:'${s}'})">ปิด</button>` : '')+
+      `</span>`;
+  }).join('');
+  el.innerHTML =
+    `<span class="dim">จอใน ${v.name} (fp ${v.guestFp||'--'}):</span> `+rows+
+    ` <button class="sm" onclick="guestPost('${v.guestIP}','createslot',{name:'DS${mx+1}'})">+ เพิ่มจอใน VM</button>`;
+}
 function toggleNewVM(){
   const b=$('#newVMBox'); b.style.display=b.style.display==='none'?'':'none';
 }
@@ -447,6 +492,9 @@ function render(j){
     const ctl = v.online
       ? `<button class="sm" onclick="openGuest('${v.guestIP}')">หน้าควบคุม</button>`
       : '';
+    const gp = v.online
+      ? `<tr><td colspan="6" style="padding-top:0"><div class="guestbox" id="gp-${v.name}"><span class="dim">กำลังดึงจอใน ${v.name}…</span></div></td></tr>`
+      : '';
     return `<tr>
     <td style="font-weight:600">${v.name||'?'}</td><td>${net}</td>
     <td>${v.hidden?'<span class="pill ok">ซ่อนแล้ว</span>':'<span class="pill warn">ยังไม่ซ่อน</span>'}</td>
@@ -457,8 +505,9 @@ function render(j){
       ${v.hidden?'':`<button class="sm" onclick="vmHide('${p}')">ซ่อน VM</button>`}
       ${ctl}
     </td>
-  </tr>`;
+  </tr>` + gp;
   }).join('') || '<tr><td colspan="6" class="empty">ไม่พบ VM ใน inventory ของ VMware — สร้าง VM ใน Workstation ก่อน</td></tr>';
+  for (const v of vms) if (v.online) loadGuest(v);
   $('#vmState').textContent = j.vmrun ? '' : 'vmrun: ไม่พบ — ติดตั้ง VMware Workstation ก่อน';
 
   const box=$('#events');
