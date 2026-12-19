@@ -164,8 +164,15 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
     <button class="primary sm" onclick="doAddSlot()">สร้าง</button>
     <button class="sm" onclick="$('#addSlotBox').style.display='none'">ยกเลิก</button>
   </span>
-  <button id="btnNet" onclick="toggleNet()">เครือข่ายของเครื่อง ▾</button>
-  <button id="btnVM" onclick="toggleVM()">เครื่องเสมือน (VM) ▾</button>
+  <span style="position:relative">
+    <button id="btnAdv" onclick="toggleAdv()">ขั้นสูง ▾</button>
+    <span id="advMenu" style="display:none;position:absolute;right:0;top:112%;z-index:60;
+          background:var(--panel,#141a26);border:1px solid var(--line2,#2a3446);border-radius:10px;
+          padding:6px;min-width:200px;box-shadow:0 8px 24px rgba(0,0,0,.5)">
+      <button id="btnNet" onclick="toggleNet()" style="width:100%;margin-bottom:4px">เครือข่ายของเครื่อง</button>
+      <button id="btnVM" onclick="toggleVM()" style="width:100%">เครื่องเสมือน (VM)</button>
+    </span>
+  </span>
 </div>
 
 <div class="tabs" id="slotTabs"></div>
@@ -322,8 +329,8 @@ function cardHTML(slot) {
         (ทำตอนกดเปิดเกม — ปิดเกมก่อนเปลี่ยนเลข) เช่น DS1+DS2=0, DS3+DS4=1 → ล็อกอินได้ 4 จอ</div>
     </div>
 
-    <div class="hint" style="margin-top:0">ลิมิตทางการ <b>2 จอ/เครื่อง</b> — จอบนเครื่องเดียวกันถูกนับเป็นเครื่องเดียวกันเสมอ
-      (fingerprint เดียวกัน) ถ้าต้องการ "เครื่องเพิ่ม" ใช้เมนู <b>เครื่องเสมือน (VM) ▾</b> ด้านบน</div>
+    <div class="hint" style="margin-top:0">ลิมิตทางการ <b>2 จอ/เครื่อง</b> — จอเลข <b>เครื่องเสมือน #</b> เดียวกันถูกนับรวมกัน
+      เปิดเกิน 2 จอ? กด <b>⚙ ตั้งค่า</b> แล้วตั้งเลขเครื่องเสมือนคนละเลข (คู่ละ 1 เลข)</div>
     <div class="msg" id="msg-${slot}"></div>
   </div>`;
 }
@@ -355,15 +362,24 @@ async function openSlot(slot){
   post('/api/open',{slot}, $('#msg-'+slot));
 }
 
+function toggleAdv(){
+  const m=$('#advMenu');
+  m.style.display=m.style.display==='none'?'':'none';
+}
+document.addEventListener('click', e=>{
+  const m=$('#advMenu');
+  if(m && m.style.display!=='none' && !e.target.closest('#advMenu') && e.target.id!=='btnAdv')
+    m.style.display='none';
+});
 function toggleNet(){
+  $('#advMenu').style.display='none';
   const p=$('#netPanel'), open=p.style.display==='none';
   p.style.display=open?'':'none';
-  $('#btnNet').textContent='เครือข่ายของเครื่อง '+(open?'▴':'▾');
 }
 function toggleVM(){
+  $('#advMenu').style.display='none';
   const p=$('#vmPanel'), open=p.style.display==='none';
   p.style.display=open?'':'none';
-  $('#btnVM').textContent='เครื่องเสมือน (VM) '+(open?'▴':'▾');
 }
 document.addEventListener('keydown', e=>{
   if(e.key!=='Escape') return;
