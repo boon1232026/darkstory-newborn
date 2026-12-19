@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"bytes"
@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-//go:embed index.html
+//go:embed web/index.html
 var indexHTML []byte
 
 var (
@@ -851,7 +851,7 @@ func findEdge() string {
 	return ""
 }
 
-func main() {
+func Run() {
 	backend = newBackend()
 	// On Windows relaunch elevated automatically: MAC and machine-id
 	// spoofing need admin. If the user declines UAC, keep running

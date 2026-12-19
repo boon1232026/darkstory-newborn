@@ -19,7 +19,7 @@ jobs:
           go-version-file: go.mod
           check-latest: true
       - name: Build Windows exe
-        run: go build -trimpath -ldflags="-s -w" -o DarkStorySessions.exe .
+        run: go build -trimpath -ldflags="-s -w" -o DarkStorySessions.exe ./cmd/dss
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
       - name: Build installer
@@ -47,8 +47,8 @@ jobs:
       - name: Build universal Mac app + DMG installer
         run: |
           set -e
-          GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ds-arm64 .
-          GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ds-amd64 .
+          GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ds-arm64 ./cmd/dss
+          GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ds-amd64 ./cmd/dss
           lipo -create ds-arm64 ds-amd64 -o ds-universal
           swiftc -O mac/AppMain.swift -o ds-ui
           APP="DarkStory Sessions.app"

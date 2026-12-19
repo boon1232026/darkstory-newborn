@@ -3,10 +3,17 @@
 เครื่องมือเปิดเกม DarkStory NewBorn หลายจอบนเครื่องเดียว (ตัวเกมทางการ ไม่ใช่อีมูเลเตอร์)
 พร้อมจัดการ network แยกต่อจอ — MAC Address และ Proxy ต่อ session
 
-## ดาวน์โหลด / ติดตั้ง
+## 📥 ดาวน์โหลด / ติดตั้ง — ไฟล์ติดตั้งอยู่ที่นี่
 
-ไฟล์พร้อมใช้บิ้วอัตโนมัติด้วย GitHub Actions ทุกครั้งที่ push — โหลดได้จากหน้า
-**Releases → "Latest build"** (หรือ tag release `v*`):
+**ลิงก์ตรง (ลูกค้ากดได้เลย):**
+
+```
+https://github.com/boon1232026/darkstory-newborn/releases/download/latest/DarkStorySessions-Setup.exe
+```
+
+หรือเข้าหน้า Releases เอง:
+`https://github.com/boon1232026/darkstory-newborn/releases/tag/latest`
+→ เลือกไฟล์ตามระบบ:
 
 | ไฟล์ | สำหรับ | วิธีใช้ |
 |---|---|---|
@@ -15,6 +22,8 @@
 | `DarkStorySessions-mac.dmg` | **macOS** (demo/preview mode — ดูหน้า UI เฉยๆ) | เปิด DMG → ลาก `DarkStory Sessions.app` ลง **Applications** → เปิดจาก Launchpad = **หน้าต่างแอปจริง** (WKWebView ห่อ server ในตัว) — ครั้งแรก คลิกขวา → **Open** เพราะยังไม่ได้ sign |
 
 ไม่ต้องลง .NET / ไม่ต้องติดตั้งอะไรเพิ่ม — ไฟล์เดียวจบ
+ทุกครั้งที่ push code เข้า `main` GitHub Actions จะ build แล้วอัปเดต release `latest`
+ให้เอง — **ลิงก์เดิมนี้ได้เวอร์ชันล่าสุดเสมอ ไม่ต้องถามใคร**
 
 ### บิ้วเองบน Mac
 
@@ -101,25 +110,50 @@ DarkStorySessions.exe         ← เปิดโปรแกรม (เปิ�
 ## Build เอง
 
 ```bash
-go build -o DarkStorySessions.exe .          # บน Windows
-GOOS=windows GOARCH=amd64 go build .          # cross-compile จาก Mac/Linux
+go build -o DarkStorySessions.exe ./cmd/dss          # บน Windows
+GOOS=windows GOARCH=amd64 go build -o DarkStorySessions.exe ./cmd/dss   # cross-compile จาก Mac/Linux
+```
+
+## โครงสร้าง repo
+
+```
+cmd/dss/            entry point (main)
+internal/app/       โค้ดทั้งหมด — web server, API, slot, VM, identity
+  web/index.html    หน้า UI (embed เข้า exe)
+scripts/            .bat ช่วยเปิด/ปิดเกมแบบ manual (ทางเลือก ไม่บังคับ)
+win/                Inno Setup installer script
+mac/                macOS app wrapper + build script
+vm/                 VMware helpers (ขั้นสูง — ซ่อน VM, run ใน guest)
+legacy/             monitor ตัวเก่า (C# WinForms — ไม่ใช้แล้ว)
+docs/               เอกสารเพิ่มเติม
+.github/workflows/  CI: build exe + installer + mac dmg → release 'latest'
 ```
 
 ## ไฟล์เดิม (legacy)
 
-- `1_setup_folders.bat` — ก็อปโฟลเดอร์เกมเป็น DS1, DS2
-- `2_start_all.bat` — เปิดเกมทุกจอ (ใช้แทนปุ่ม Open ในโปรแกรมได้)
-- `3_stop_all.bat` — ปิดเกมทุกจอ
-- `PerformanceMonitor.cs` + `build_sessions.bat` — monitor ตัวเก่า (C# WinForms)
-- `2b_start_sandboxie.bat` — ห้ามใช้ เกมตรวจจับ Sandboxie ได้
+- `scripts/1_setup_folders.bat` — ก็อปโฟลเดอร์เกมเป็น DS1, DS2
+- `scripts/2_start_all.bat` — เปิดเกมทุกจอ (ใช้แทนปุ่ม Open ในโปรแกรมได้)
+- `scripts/3_stop_all.bat` — ปิดเกมทุกจอ
+- `legacy/PerformanceMonitor.cs` + `legacy/build_sessions.bat` — monitor ตัวเก่า (C# WinForms)
+- `scripts/2b_start_sandboxie.bat` — ห้ามใช้ เกมตรวจจับ Sandboxie ได้
 
-## เพิ่มจอมากกว่า 2
+## เพิ่มจอมากกว่า 2 — เครื่องเสมือน # (วิธีที่ใช้จริง)
 
-- กด **+ Add slot** → ใส่ชื่อเช่น `DS3` → โปรแกรมก็อป `C:\Games\DarkStory NewBorn`
-  ไป `C:\Games\DS3` ให้ใน background (ดูความคืบหน้าใน Process Events)
-- แต่ละการ์ดตั้ง adapter/MAC/proxy แยกกันได้เหมือนเดิม
-- ⚠️ **กติกาทางการจำกัด 2 จอ/เครื่อง** — เปิดจอเพิ่มได้ แต่เซิร์ฟเวอร์นับ client limit
-  และเตะ (`LOGIN_NACK 60`) — ล็อกอินเกินอาจไม่ผ่านหรือเสี่ยงแบน fingerprint เครื่องก็ยังเครื่องเดียวกัน
+เซิร์ฟเวอร์นับล็อกอินต่อ fingerprint key ของเครื่อง (`LOGIN_NACK 60` ถ้าเกิน 2)
+โปรแกรมเปลี่ยน key ของแต่ละจอให้ดูเป็น "เครื่องคนละเครื่อง" ด้วยการ patch prefix
+ใน `Assembly-CSharp.dll` ของโฟลเดอร์เกมตัวเอง อัตโนมัติตอนกดเปิดเกม
+
+**วิธีใช้:**
+
+1. กด **+ เพิ่มจอ** สร้าง DS1, DS2, DS3, ... ตามต้องการ
+2. แต่ละการ์ดกด **⚙ ตั้งค่า** → ใส่เลข **เครื่องเสมือน #** แล้วบันทึก
+3. **กติกา: 2 จอต่อเลขเดียวกัน** — DS1+DS2=0, DS3+DS4=1, DS5+DS6=2, ...
+4. กดเปิดเกมทีละจอ → ล็อกอินปกติ → ล็อกอินได้เกิน 2 จอ (เครื่องละ 2)
+
+- เปลี่ยนเลขเครื่องต้อง**ปิดเกมของจอนั้นก่อน** (patch ทำตอนเปิด — เกมที่เปิดอยู่ใช้ key เดิมต่อ)
+- ถ้าเกมอัปเดต dll ใหม่ patch จะหาย → แค่กดเปิดผ่านโปรแกรมอีกครั้ง แอพ patch ให้ใหม่อัตโนมัติ
+- ข้อมูลที่ส่ง server สะอาด (flags=0) — ใช้กลไกเดียวกับ client ปกติ ไม่ใช่ dev flag
+- ⚠️ อยู่นอกกติกาทางการของเกม (max 2/เครื่อง) — เสี่ยงโดนแบนถ้าทีมงานตรวจสอบ manual
 
 ## กติกาทางการเกม
 
