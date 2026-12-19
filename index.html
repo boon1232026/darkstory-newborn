@@ -93,6 +93,9 @@ table td:last-child { white-space:nowrap; }
 .sec:first-of-type { border-top:none; margin-top:4px; padding-top:0; }
 .row { display:flex; gap:8px; align-items:center; margin:8px 0; flex-wrap:wrap; }
 .row .k { width:78px; color:var(--text); flex:none; font-weight:600; }
+.cfgbox { margin:10px 0 10px; padding:10px 12px; border:1px dashed var(--line2); border-radius:10px;
+          background:rgba(255,255,255,.02); }
+.cfgbox select, .cfgbox input[type="text"], .cfgbox input:not([type]) { min-width:0; }
 .msg { font-size:12px; color:var(--amber); min-height:16px; }
 table { width:100%; border-collapse:collapse; font-size:13px; }
 th { text-align:left; color:var(--dim); font-weight:700; padding:10px 12px; font-size:10.5px;
@@ -281,17 +284,66 @@ function toast(m){ const d=$('#events'); const e=document.createElement('div');
 
 // ---------- การ์ดแต่ละจอ ----------
 function cardHTML(slot) {
+  const c = slots[slot]||{};
+  const adOpts = `<option value="">— เลือกการ์ดเน็ต —</option>` +
+    (adapters||[]).map(a=>`<option value="${a.guid}" ${c.adapter===a.guid?'selected':''}>${a.name} · ${a.mac||''}</option>`).join('');
   return `<div class="card" id="card-${slot}">
     <h2>${slot} <span class="state" id="st-${slot}"></span>
       <span class="actions">
         <button class="primary" onclick="openSlot('${slot}')">เปิด / โฟกัสเกม</button>
         <button class="danger" onclick="post('/api/stop',{slot:'${slot}'})">ปิดเกม</button>
+        <button class="sm" onclick="toggleCfg('${slot}')">⚙ ตั้งค่า</button>
       </span></h2>
+
+    <div class="cfgbox" id="cfg-${slot}" style="display:none">
+      <div class="row">
+        <select id="cfg-adapter-${slot}" style="flex:1;min-width:170px">${adOpts}</select>
+        <input id="cfg-mac-${slot}" placeholder="MAC ปลอม" value="${c.mac||''}" style="width:150px">
+        <button class="sm" onclick="randMAC('${slot}')">สุ่ม MAC</button>
+        <label class="cb"><input type="checkbox" id="cfg-macAtLaunch-${slot}" ${c.macAtLaunch?'checked':''}> เปลี่ยน MAC ก่อนเปิด</label>
+      </div>
+      <div class="row">
+        <label class="cb"><input type="checkbox" id="cfg-fakeID-${slot}" ${c.fakeID?'checked':''}> FakeID (MachineGuid ปลอม)</label>
+        <input id="cfg-machineID-${slot}" value="${c.machineID||''}" style="flex:1;min-width:230px">
+        <button class="sm" onclick="randGUID('${slot}')">สุ่ม ID</button>
+      </div>
+      <div class="row">
+        <input id="cfg-proxy-${slot}" placeholder="proxy host:port (ไม่บังคับ)" value="${c.proxy||''}" style="flex:1;min-width:170px">
+        <label class="cb"><input type="checkbox" id="cfg-atLaunch-${slot}" ${c.atLaunch?'checked':''}> ใช้ proxy ตอนเปิด</label>
+        <label class="cb">ค้างค่า <input type="number" id="cfg-hold-${slot}" value="${c.hold||45}" min="5" style="width:56px"> วิ</label>
+        <label class="cb"><input type="checkbox" id="cfg-holdUntilExit-${slot}" ${c.holdUntilExit?'checked':''}> ค้างจนเกมปิด</label>
+        <button class="primary sm" onclick="saveCfg('${slot}')">บันทึก</button>
+      </div>
+      <div class="hint" style="margin-top:4px">เทสหลายจอ: ตั้ง <b>MAC + FakeID คนละค่าทุกจอ</b> → เปิดทีละจอ → ล็อกอินทันที
+        (เปลี่ยน MAC = ลิงก์สะดุ้งสั้นๆ จอที่เล่นอยู่อาจกระตุก อย่าเปลี่ยนบ่อย)</div>
+    </div>
 
     <div class="hint" style="margin-top:0">ลิมิตทางการ <b>2 จอ/เครื่อง</b> — จอบนเครื่องเดียวกันถูกนับเป็นเครื่องเดียวกันเสมอ
       (fingerprint เดียวกัน) ถ้าต้องการ "เครื่องเพิ่ม" ใช้เมนู <b>เครื่องเสมือน (VM) ▾</b> ด้านบน</div>
     <div class="msg" id="msg-${slot}"></div>
   </div>`;
+}
+function toggleCfg(s){ const e=$('#cfg-'+s); e.style.display = e.style.display==='none'?'':'none'; }
+async function randMAC(s){ const j=await api('/api/randommac'); if(j.mac) $('#cfg-mac-'+s).value=j.mac; }
+function randGUID(s){
+  const h='0123456789abcdef';
+  const g=n=>Array.from({length:n},()=>h[Math.random()*16|0]).join('');
+  $('#cfg-machineID-'+s).value = `${g(8)}-${g(4)}-${g(4)}-${g(4)}-${g(12)}`;
+}
+async function saveCfg(s){
+  const cfg = {
+    adapter: $('#cfg-adapter-'+s).value,
+    mac: $('#cfg-mac-'+s).value.trim(),
+    macAtLaunch: $('#cfg-macAtLaunch-'+s).checked,
+    fakeID: $('#cfg-fakeID-'+s).checked,
+    machineID: $('#cfg-machineID-'+s).value.trim(),
+    proxy: $('#cfg-proxy-'+s).value.trim(),
+    atLaunch: $('#cfg-atLaunch-'+s).checked,
+    hold: +$('#cfg-hold-'+s).value||45,
+    holdUntilExit: $('#cfg-holdUntilExit-'+s).checked,
+    bind: (slots[s]&&slots[s].bind)||false,
+  };
+  post('/api/slot',{slot:s,cfg}, $('#msg-'+s));
 }
 
 async function openSlot(slot){
