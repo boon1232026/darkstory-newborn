@@ -46,9 +46,19 @@ var (
 	}
 	serverFull   = map[int]time.Time{}
 	serverFullMu sync.Mutex
+
+	// recentExits: game processes that exited within sessionLingerTTL.
+	// Their sessions may still count server-side (zombie sessions).
+	recentExits []exitRec
 )
 
 const serverFullTTL = 20 * time.Minute
+const sessionLingerTTL = 15 * time.Minute
+
+type exitRec struct {
+	group int
+	at    time.Time
+}
 
 type cpuSample struct {
 	at  time.Time
@@ -128,10 +138,34 @@ func scanProcesses() ([]Proc, *float64, float64) {
 }
 
 // sampler runs every 2s to keep history + CPU deltas warm.
+// It also records process exits: a closed game leaves a lingering
+// server-side session (~minutes) that still counts toward the
+// fingerprint key's 2-window quota — pickMachineGroup counts them.
 func sampler() {
 	for {
 		procs, cpu, mem := scanProcesses()
 		mu.Lock()
+		alive := map[uint32]bool{}
+		for _, p := range procs {
+			alive[p.PID] = true
+		}
+		for _, p := range lastScan {
+			if !alive[p.PID] {
+				g := 0
+				if c := slots[p.Slot]; c != nil {
+					g = c.MachineGroup
+				}
+				recentExits = append(recentExits, exitRec{group: g, at: time.Now()})
+			}
+		}
+		cut := time.Now().Add(-sessionLingerTTL)
+		keep := recentExits[:0]
+		for _, e := range recentExits {
+			if e.at.After(cut) {
+				keep = append(keep, e)
+			}
+		}
+		recentExits = keep
 		lastScan, lastTotalCPU, lastTotalMem = procs, cpu, mem
 		history = append(history, sample{T: time.Now().Unix(), CPU: cpu, Mem: mem})
 		if len(history) > 180 {
@@ -408,6 +442,11 @@ func pickMachineGroup(want int) int {
 			}
 		}
 		count[g]++
+	}
+	// Recently-closed games still occupy their group: the server keeps
+	// their sessions alive briefly, so count them too.
+	for _, e := range recentExits {
+		count[e.group]++
 	}
 	if count[want] < 2 && !groupFullServer(want) {
 		return want
