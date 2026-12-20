@@ -18,6 +18,8 @@ var slotNameRe = regexp.MustCompile(`^DS\d{1,3}$`)
 
 const (
 	LauncherExe = "DarkStory NewBorn.exe"
+	GameExe     = "DarkstoryMobile.exe"
+	GameDir     = "Game"
 	SlotsFile   = "session-network.json"
 )
 

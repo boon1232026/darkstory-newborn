@@ -1030,9 +1030,16 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 		note = " (over official 2-window limit - server may reject login)"
 	}
 	folder := filepath.Join(GamesRoot, slot)
-	exe := filepath.Join(folder, LauncherExe)
+	// launch the game exe directly, skipping the launcher: it can outlive
+	// the game and hold the server session, creating zombie slots
+	exe := filepath.Join(folder, GameDir, GameExe)
+	dir := filepath.Dir(exe)
 	if _, err := os.Stat(exe); err != nil {
-		return "", fmt.Errorf("missing %s - run 1_setup_folders.bat", exe)
+		exe = filepath.Join(folder, LauncherExe)
+		dir = folder
+		if _, err := os.Stat(exe); err != nil {
+			return "", fmt.Errorf("missing %s - run 1_setup_folders.bat", exe)
+		}
 	}
 	if cfg.Bind && cfg.AdapterGUID != "" {
 		ip := w.AdapterIPv4(cfg.AdapterGUID)
@@ -1044,14 +1051,14 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 			return "", fmt.Errorf("ForceBindIP64.exe not found - place it next to this tool or on PATH")
 		}
 		cmd := exec.Command(fbi, ip, exe)
-		cmd.Dir = folder
+		cmd.Dir = dir
 		if err := cmd.Start(); err != nil {
 			return "", err
 		}
 		return "Launch requested via ForceBindIP " + ip + note, nil
 	}
 	cmd := exec.Command(exe)
-	cmd.Dir = folder
+	cmd.Dir = dir
 	if err := cmd.Start(); err != nil {
 		return "", err
 	}
