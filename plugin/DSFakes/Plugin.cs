@@ -80,8 +80,14 @@ namespace DSFakes
                 var mac = devid == null ? null : AccessTools.PropertyGetter(devid, "Mac");
                 if (mac != null)
                     H.Patch(mac, postfix: new HarmonyMethod(typeof(P), nameof(P.Mac)));
+                // Log exactly what each window sends so we can compare with
+                // the server's reason - no more digging the shared Player.log.
+                var msg = AccessTools.Method(t, "Message");
+                if (msg != null)
+                    H.Patch(msg, postfix: new HarmonyMethod(typeof(P), nameof(P.DumpMsg)));
                 Log("hooked ClientFingerprint: probe=" + (probe != null) +
-                    " detail=" + (det != null) + " mac=" + (mac != null));
+                    " detail=" + (det != null) + " mac=" + (mac != null) +
+                    " msg=" + (msg != null));
             }
             catch (Exception e) { Log("fingerprint patch fail: " + e.Message); }
         }
@@ -171,6 +177,17 @@ namespace DSFakes
         public static void Guid(ref string __result) { __result = Boot.NOID ? "" : Boot.HWID; }
         public static void Mac(ref string __result) { __result = Boot.NOID ? "" : Boot.MAC; }
         public static void Key(ref string __result) { __result = Boot.KEY; }
+        public static void DumpMsg()
+        {
+            try
+            {
+                var t = AccessTools.TypeByName("DarkMobile.ClientFingerprint");
+                object Get(string n) => AccessTools.Property(t, n).GetValue(null, null);
+                Boot.Log("SEND platform=" + Get("Platform") + " flags=" + Get("Flags") +
+                    " key=" + Get("Key") + " detail='" + Get("Detail") + "'");
+            }
+            catch (Exception e) { Boot.Log("dump fail: " + e.Message); }
+        }
         public static void NoIfs(ref System.Net.NetworkInformation.NetworkInterface[] __result)
         {
             __result = new System.Net.NetworkInformation.NetworkInterface[0];
