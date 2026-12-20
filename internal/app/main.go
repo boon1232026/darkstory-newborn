@@ -33,7 +33,22 @@ var (
 	lastScan     []Proc
 	lastTotalCPU *float64
 	lastTotalMem float64
+
+	// Server-side fingerprint quota: when the game server NACKs a login
+	// with DS_CLIENTLIMIT (seen in Player.log) the machine group behind it
+	// is marked full for serverFullTTL — auto-pick then skips it even if
+	// local process counting still shows room (zombie sessions).
+	lastLaunchMu sync.Mutex
+	lastLaunch   struct {
+		slot  string
+		group int
+		at    time.Time
+	}
+	serverFull   = map[int]time.Time{}
+	serverFullMu sync.Mutex
 )
+
+const serverFullTTL = 20 * time.Minute
 
 type cpuSample struct {
 	at  time.Time
@@ -358,6 +373,9 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 		apiFail(w, err.Error())
 		return
 	}
+	lastLaunchMu.Lock()
+	lastLaunch.slot, lastLaunch.group, lastLaunch.at = req.Slot, cfg.MachineGroup, time.Now()
+	lastLaunchMu.Unlock()
 	logEvent("%s    %s", req.Slot, msg)
 	apiOK(w, msg)
 }
@@ -391,15 +409,100 @@ func pickMachineGroup(want int) int {
 		}
 		count[g]++
 	}
-	if count[want] < 2 {
+	if count[want] < 2 && !groupFullServer(want) {
 		return want
 	}
 	for g := 0; g < 100; g++ {
-		if count[g] < 2 {
+		if count[g] < 2 && !groupFullServer(g) {
 			return g
 		}
 	}
 	return want
+}
+
+func groupFullServer(g int) bool {
+	serverFullMu.Lock()
+	defer serverFullMu.Unlock()
+	t, ok := serverFull[g]
+	return ok && time.Since(t) < serverFullTTL
+}
+
+func markGroupFull(g int) {
+	serverFullMu.Lock()
+	serverFull[g] = time.Now()
+	serverFullMu.Unlock()
+}
+
+func clearGroupFull(g int) {
+	serverFullMu.Lock()
+	delete(serverFull, g)
+	serverFullMu.Unlock()
+}
+
+// ---------- Player.log watcher ----------
+//
+// All game instances share one Player.log at
+// %USERPROFILE%\AppData\LocalLow\DarkStory\Darkstory Mobile\Player.log.
+// The watcher tails it: a DS_CLIENTLIMIT line means the last-launched
+// slot's fingerprint group is full SERVER-SIDE (e.g. killed windows whose
+// sessions still linger) — the group is marked so auto-pick skips it.
+// A following LOGIN_ACK clears the mark again.
+
+func playerLogPath() string {
+	up := os.Getenv("USERPROFILE")
+	if up == "" {
+		return ""
+	}
+	return filepath.Join(up, "AppData", "LocalLow", "DarkStory", "Darkstory Mobile", "Player.log")
+}
+
+func playerLogWatcher() {
+	path := playerLogPath()
+	if path == "" {
+		return
+	}
+	var off int64 = -1 // -1 = first open: seek to end (ignore stale history)
+	for {
+		time.Sleep(1500 * time.Millisecond)
+		f, err := os.Open(path)
+		if err != nil {
+			off = -1
+			continue
+		}
+		st, err := f.Stat()
+		if err != nil {
+			f.Close()
+			continue
+		}
+		if off < 0 || st.Size() < off {
+			off = st.Size() // rotated or first open — start fresh
+		}
+		_, _ = f.Seek(off, io.SeekStart)
+		data, _ := io.ReadAll(f)
+		off = st.Size()
+		f.Close()
+		for _, line := range strings.Split(string(data), "\n") {
+			switch {
+			case strings.Contains(line, "CLIENTLIMIT"):
+				lastLaunchMu.Lock()
+				slot, g, fresh := lastLaunch.slot, lastLaunch.group, time.Since(lastLaunch.at) < 10*time.Minute
+				lastLaunchMu.Unlock()
+				if fresh {
+					markGroupFull(g)
+					logEvent("%s    server เตะ: เครื่องเสมือน #%d เต็มฝั่ง server — รอบเปิดถัดไปข้ามเครื่องนี้ให้เอง", slot, g)
+				} else {
+					logEvent("server เตะจอที่เพิ่งล็อกอิน (clientlimit) — เปิดจอถัดไประบบจะข้ามเครื่องที่เต็มให้เอง")
+				}
+			case strings.Contains(line, "LOGIN_ACK"):
+				lastLaunchMu.Lock()
+				g, fresh := lastLaunch.group, time.Since(lastLaunch.at) < 10*time.Minute
+				lastLaunchMu.Unlock()
+				if fresh {
+					clearGroupFull(g)
+				}
+			}
+		}
+	}
 }
 
 // watchLaunchRestore restores the pre-launch proxy and machine identity.
@@ -906,6 +1009,7 @@ func Run() {
 	slots = loadSlots()
 	loadVMIPs()
 	go sampler()
+	go playerLogWatcher()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
