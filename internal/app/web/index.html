@@ -529,7 +529,7 @@ function render(j){
     <td class="mono">${p.slot}</td><td>${p.name}</td><td class="mono">${p.pid}</td>
     <td>${p.cpu!=null?p.cpu.toFixed(1)+'%':'--'}</td><td>${p.memMB.toFixed(1)}</td>
     <td>${p.uptime}</td><td>${p.hasWindow?'<span class="pill ok">เปิดอยู่</span>':'<span class="pill warn">ไม่มีหน้าต่าง</span>'}</td>
-    <td><button class="danger sm" onclick="post('/api/stop',{pid:${p.pid}})">ปิด</button></td>
+    <td><button class="danger sm" onclick="post('/api/stop',${p.slot?`{slot:'${p.slot}'}`:`{pid:${p.pid}}`})">ปิด</button></td>
   </tr>`).join('') || '<tr><td colspan="8" class="empty">รอเปิดเกม DarkStory…</td></tr>';
 
   $('#totals').textContent = `CPU ${j.totalCpu!=null?j.totalCpu.toFixed(1)+'%':'--'}   RAM ${j.totalMem.toFixed(1)} MiB`;

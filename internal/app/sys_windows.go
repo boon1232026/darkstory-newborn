@@ -994,19 +994,35 @@ func (w *winBackend) CreateSlot(name string) (string, error) {
 }
 
 func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
-	// already running for this slot -> focus
+	// already running for this slot -> focus; a lone launcher with no game
+	// is a leftover holding nothing useful -> kill it and relaunch
 	raw, _ := w.Processes()
 	count := 0
+	now := time.Now().Unix()
 	for _, p := range raw {
 		count++
-		if slotOfPath(p.Path) == slot {
-			if p.HasWindow {
-				if err := w.Focus(p.PID); err == nil {
-					return "Activated", nil
-				}
-				return "Already open - select it on the taskbar", nil
+		if slotOfPath(p.Path) != slot {
+			continue
+		}
+		if strings.EqualFold(p.Name, LauncherExe) {
+			if now-p.CreateUnix < 120 {
+				return "Already running - waiting for a window", nil
 			}
-			return "Already running - waiting for a window", nil
+			continue
+		}
+		if p.HasWindow {
+			if err := w.Focus(p.PID); err == nil {
+				return "Activated", nil
+			}
+			return "Already open - select it on the taskbar", nil
+		}
+		return "Already running - waiting for a window", nil
+	}
+	for _, p := range raw {
+		if slotOfPath(p.Path) == slot && strings.EqualFold(p.Name, LauncherExe) {
+			if err := w.Kill(p.PID); err == nil {
+				logEvent("%s    killed stale launcher PID %d", slot, p.PID)
+			}
 		}
 	}
 	note := ""
