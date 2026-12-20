@@ -8,8 +8,6 @@
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="1.0.3" />
-    <Reference Include="lib/0Harmony.dll" />
-    <Reference Include="System.Management" />
+    <PackageReference Include="HarmonyX" Version="2.14.0" />
   </ItemGroup>
 </Project>

@@ -46,7 +46,6 @@ namespace DSFakes
             H = new Harmony("ds.fakes");
             PatchSystemInfo();
             PatchNetworkInterfaces();
-            PatchWMI();
             // Assembly-CSharp is often already loaded when Doorstop runs -
             // patch it now AND on future loads.
             PatchFingerprint();
@@ -84,9 +83,12 @@ namespace DSFakes
             catch (Exception e) { Log("fingerprint patch fail: " + e.Message); }
         }
 
+        static bool siPatched;
+
         // UnityEngine.SystemInfo.deviceUniqueIdentifier -> our fake hwid
         static void PatchSystemInfo()
         {
+            if (siPatched) return;
             try
             {
                 var t = AccessTools.TypeByName("UnityEngine.SystemInfo");
@@ -94,6 +96,7 @@ namespace DSFakes
                 if (m != null)
                 {
                     H.Patch(m, postfix: new HarmonyMethod(typeof(P), nameof(P.Guid)));
+                    siPatched = true;
                     Log("hooked SystemInfo.deviceUniqueIdentifier");
                 }
             }
@@ -117,22 +120,6 @@ namespace DSFakes
             catch (Exception e) { Log("NetworkInterface patch fail: " + e.Message); }
         }
 
-        // WMI queries return nothing, like Wine.
-        static void PatchWMI()
-        {
-            try
-            {
-                var t = AccessTools.TypeByName("System.Management.ManagementObjectSearcher");
-                var m = t == null ? null : AccessTools.Method(t, "Get");
-                if (m != null)
-                {
-                    H.Patch(m, postfix: new HarmonyMethod(typeof(P), nameof(P.EmptyWMI)));
-                    Log("hooked ManagementObjectSearcher.Get");
-                }
-            }
-            catch (Exception e) { Log("WMI patch fail: " + e.Message); }
-        }
-
         // Patch string members on game types that feed the client
         // fingerprint once Assembly-CSharp finishes loading.
         static void OnAssemblyLoaded(object sender, AssemblyLoadEventArgs e)
@@ -140,6 +127,8 @@ namespace DSFakes
             try
             {
                 var name = e.LoadedAssembly.GetName().Name;
+                if (name.StartsWith("UnityEngine"))
+                    PatchSystemInfo();
                 if (!name.Contains("Assembly-CSharp"))
                     return;
                 PatchFingerprint();
@@ -182,13 +171,6 @@ namespace DSFakes
         public static void NoIfs(ref System.Net.NetworkInformation.NetworkInterface[] __result)
         {
             __result = new System.Net.NetworkInformation.NetworkInterface[0];
-        }
-        static System.Management.ManagementObjectCollection emptyWMI;
-        public static void EmptyWMI(ref System.Management.ManagementObjectCollection __result)
-        {
-            __result = emptyWMI ?? (emptyWMI =
-                new System.Management.ManagementObjectSearcher(
-                    "SELECT Name FROM Win32_ComputerSystem WHERE 1 = 0").Get());
         }
     }
 }

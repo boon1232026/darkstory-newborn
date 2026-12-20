@@ -13,7 +13,7 @@ import (
 // from env vars, empty adapter list and WMI, exactly what the game sees
 // under Wine. No shared registry or adapter changes needed.
 
-//go:embed dsfakes/winhttp.dll dsfakes/DSFakes.dll dsfakes/0Harmony.dll
+//go:embed dsfakes/*.dll
 var dsfakesFS embed.FS
 
 const doorstopINI = `# Doorstop injected by the launcher - makes this process look like a
@@ -35,22 +35,24 @@ coreclr_path=
 corlib_dir=
 `
 
-var fakesFiles = []string{"winhttp.dll", "DSFakes.dll", "0Harmony.dll"}
-
-// deployFakes drops the loader + plugin into <folder>\Game\ (same content
-// = skipped) and writes doorstop_config.ini. Only works when the real game
-// exe is present.
+// deployFakes drops the loader + plugin + every dll it depends on into
+// <folder>\Game\ (same content = skipped) and writes doorstop_config.ini.
+// Only works when the real game exe is present.
 func deployFakes(folder string) error {
 	dir := filepath.Join(folder, GameDir)
 	if _, err := os.Stat(filepath.Join(dir, GameExe)); err != nil {
 		return err
 	}
-	for _, name := range fakesFiles {
-		data, err := dsfakesFS.ReadFile("dsfakes/" + name)
+	names, err := dsfakesFS.ReadDir("dsfakes")
+	if err != nil {
+		return err
+	}
+	for _, e := range names {
+		data, err := dsfakesFS.ReadFile("dsfakes/" + e.Name())
 		if err != nil {
 			return err
 		}
-		dst := filepath.Join(dir, name)
+		dst := filepath.Join(dir, e.Name())
 		if old, err := os.ReadFile(dst); err == nil && bytes.Equal(old, data) {
 			continue
 		}
@@ -66,7 +68,6 @@ func deployFakes(folder string) error {
 // 0) launches with a clean process.
 func removeFakes(folder string) {
 	dir := filepath.Join(folder, GameDir)
-	for _, name := range append(fakesFiles, "doorstop_config.ini") {
-		os.Remove(filepath.Join(dir, name))
-	}
+	os.Remove(filepath.Join(dir, "winhttp.dll"))
+	os.Remove(filepath.Join(dir, "doorstop_config.ini"))
 }
