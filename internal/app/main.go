@@ -349,20 +349,6 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	if cfg == nil {
 		cfg = &SlotConfig{}
 	}
-	// Apply the slot's MAC, proxy + machine identity just before launch;
-	// proxy and identity restore after the hold time, MAC stays until reset.
-	if cfg.MacAtLaunch && cfg.MAC != "" && cfg.AdapterGUID != "" {
-		if !backend.IsAdmin() {
-			logEvent("%s    mac-at-launch skipped: admin required", req.Slot)
-		} else if m, err := normalizeMAC(cfg.MAC); err != nil {
-			logEvent("%s    mac invalid: %s", req.Slot, err)
-		} else if err := backend.SetAdapterMAC(cfg.AdapterGUID, m); err != nil {
-			logEvent("%s    mac apply failed: %s", req.Slot, err)
-		} else {
-			logEvent("%s    MAC %s applied to adapter", req.Slot, m)
-			time.Sleep(1500 * time.Millisecond) // let the link come back up
-		}
-	}
 	var proxySnap *ProxyState
 	var idSnap *IdentitySnapshot
 	appliedProxy, appliedID := "", ""
@@ -393,6 +379,28 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 		logEvent("%s    machine-group %d: %s", req.Slot, cfg.MachineGroup, err)
 	} else if msg != "" {
 		logEvent("%s    machine key -> %s", req.Slot, msg)
+	}
+	// Auto per-group MAC: group >0 gets a stable random MAC (one per
+	// virtual machine) so the game's DeviceMac fingerprint differs per
+	// group — like Wine where no real adapter exists.
+	if cfg.MachineGroup > 0 {
+		cfg.MAC = autoGroupMAC(req.Slot, cfg)
+		if cfg.AdapterGUID == "" {
+			cfg.AdapterGUID = defaultAdapterGUID()
+		}
+		cfg.MacAtLaunch = true
+	}
+	if cfg.MacAtLaunch && cfg.MAC != "" && cfg.AdapterGUID != "" {
+		if !backend.IsAdmin() {
+			logEvent("%s    mac-at-launch skipped: admin required", req.Slot)
+		} else if m, err := normalizeMAC(cfg.MAC); err != nil {
+			logEvent("%s    mac invalid: %s", req.Slot, err)
+		} else if err := backend.SetAdapterMAC(cfg.AdapterGUID, m); err != nil {
+			logEvent("%s    mac apply failed: %s", req.Slot, err)
+		} else {
+			logEvent("%s    MAC %s applied to adapter (เครื่องเสมือน #%d)", req.Slot, m, cfg.MachineGroup)
+			time.Sleep(1500 * time.Millisecond) // let the link come back up
+		}
 	}
 	// Machine identity: group >0 always gets a stable per-group fake GUID
 	// (one GUID per virtual machine, held until the game exits) so the
@@ -469,6 +477,56 @@ func autoGroupMachineID(slot string, cfg *SlotConfig) string {
 		saveSlots(slots)
 	}
 	return mine
+}
+
+// autoGroupMAC returns the stable spoofed MAC for the slot's machine
+// group (one per virtual machine, unique across groups), persisted to
+// the slot's config.
+func autoGroupMAC(slot string, cfg *SlotConfig) string {
+	mu.Lock()
+	defer mu.Unlock()
+	used := map[string]bool{}
+	mateID := ""
+	for s, c := range slots {
+		if c == nil || c.MAC == "" {
+			continue
+		}
+		if c.MachineGroup == cfg.MachineGroup && s != slot {
+			if mateID == "" {
+				mateID = c.MAC
+			}
+		} else if c.MachineGroup != cfg.MachineGroup {
+			used[strings.ToUpper(c.MAC)] = true
+		}
+	}
+	mine := mateID
+	if mine == "" {
+		mine = cfg.MAC
+	}
+	for mine == "" || used[strings.ToUpper(mine)] {
+		mine = randomMAC()
+	}
+	if cfg.MAC != mine || !cfg.MacAtLaunch {
+		cfg.MAC = mine
+		cfg.MacAtLaunch = true
+		slots[slot] = cfg
+		saveSlots(slots)
+	}
+	return mine
+}
+
+// defaultAdapterGUID picks the first adapter that is up and has an IPv4.
+func defaultAdapterGUID() string {
+	ads, err := backend.Adapters()
+	if err != nil {
+		return ""
+	}
+	for _, a := range ads {
+		if a.Up && backend.AdapterIPv4(a.GUID) != "" {
+			return a.GUID
+		}
+	}
+	return ""
 }
 
 // slotRunning reports whether the slot currently has a running game process.
