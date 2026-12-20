@@ -406,12 +406,35 @@ func (w *winBackend) SetAdapterMAC(guid, mac string) error {
 		}
 		runNetsh(name, "disable")
 		time.Sleep(1200 * time.Millisecond)
-		if out := runNetsh(name, "enable"); out != "" {
-			return fmt.Errorf("MAC written, re-enable failed: %s", out)
+		// netsh likes to exit 259 "No more data is available" even when the
+		// enable worked - retry, then trust the reported admin state instead
+		// of the exit code so a working adapter isn't flagged as failed.
+		var out string
+		for i := 0; i < 3; i++ {
+			out = runNetsh(name, "enable")
+			if out == "" {
+				return nil
+			}
+			time.Sleep(800 * time.Millisecond)
 		}
-		return nil
+		if adapterEnabled(name) {
+			return nil
+		}
+		return fmt.Errorf("MAC written, re-enable failed: %s", out)
 	}
 	return fmt.Errorf("adapter %s not found in registry", guid)
+}
+
+// adapterEnabled reports the connection's admin state from netsh.
+func adapterEnabled(name string) bool {
+	out, err := exec.Command("netsh", "interface", "show", "interface",
+		"name="+name).CombinedOutput()
+	if err != nil {
+		return false
+	}
+	lower := strings.ToLower(string(out))
+	return strings.Contains(lower, "administrative state") &&
+		strings.Contains(lower, "enabled")
 }
 
 // SetAdapterState enables/disables an adapter with netsh (admin required).
