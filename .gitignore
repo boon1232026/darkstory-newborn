@@ -6,3 +6,5 @@ DarkStoryMonitor.exe
 DarkStorySessions.exe
 session-network.json
 /dss
+plugin/DSFakes/obj/
+plugin/DSFakes/bin/

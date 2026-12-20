@@ -1041,6 +1041,23 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 			return "", fmt.Errorf("missing %s - run 1_setup_folders.bat", exe)
 		}
 	}
+	// Per-process fake machine identity (Doorstop + DSFakes): every window
+	// in a virtual-machine group reads its own hwid/MAC/key in-process —
+	// no shared registry or real-adapter changes, same as running on Wine.
+	var env []string
+	if cfg.MachineGroup > 0 {
+		if err := deployFakes(folder); err != nil {
+			logEvent("%s    fakes deploy failed: %s", slot, err)
+		} else {
+			env = append(os.Environ(),
+				"DS_HWID="+cfg.MachineID,
+				"DS_MAC="+cfg.MAC,
+				"DS_KEY="+keyPrefixFor(cfg.MachineGroup)+cfg.MachineID,
+			)
+		}
+	} else {
+		removeFakes(folder)
+	}
 	if cfg.Bind && cfg.AdapterGUID != "" {
 		ip := w.AdapterIPv4(cfg.AdapterGUID)
 		if ip == "" {
@@ -1052,6 +1069,7 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 		}
 		cmd := exec.Command(fbi, ip, exe)
 		cmd.Dir = dir
+		cmd.Env = env
 		if err := cmd.Start(); err != nil {
 			return "", err
 		}
@@ -1059,6 +1077,7 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 	}
 	cmd := exec.Command(exe)
 	cmd.Dir = dir
+	cmd.Env = env
 	if err := cmd.Start(); err != nil {
 		return "", err
 	}
