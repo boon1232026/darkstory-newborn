@@ -335,6 +335,19 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 		go watchLaunchRestore(req.Slot, proxySnap, cfg.Proxy, idSnap,
 			cfg.MachineID, cfg.HoldSec, cfg.HoldUntilExit)
 	}
+	// Auto machine group: if the requested group's server fingerprint quota
+	// is already full (2 running sessions), move this slot to the first
+	// group that still has room. Skipped while the slot's game is running.
+	if !slotRunning(req.Slot) {
+		if g := pickMachineGroup(cfg.MachineGroup); g != cfg.MachineGroup {
+			logEvent("%s    เครื่อง %d เต็ม 2 จอ -> auto ย้ายไปเครื่องเสมือน #%d", req.Slot, cfg.MachineGroup, g)
+			mu.Lock()
+			cfg.MachineGroup = g
+			slots[req.Slot] = cfg
+			saveSlots(slots)
+			mu.Unlock()
+		}
+	}
 	if msg, err := ensureMachineKey(req.Slot, cfg.MachineGroup); err != nil {
 		logEvent("%s    machine-group %d: %s", req.Slot, cfg.MachineGroup, err)
 	} else if msg != "" {
@@ -359,6 +372,34 @@ func slotRunning(slot string) bool {
 		}
 	}
 	return false
+}
+
+// pickMachineGroup returns the smallest machine-group number whose server
+// fingerprint quota still has room (fewer than 2 running game sessions).
+// Slots without a config and games launched outside the app count toward
+// group 0 (the real machine). The requested group wins while it has room.
+func pickMachineGroup(want int) int {
+	mu.Lock()
+	defer mu.Unlock()
+	count := map[int]int{}
+	for _, p := range lastScan {
+		g := 0
+		if p.Slot != "" {
+			if c := slots[p.Slot]; c != nil {
+				g = c.MachineGroup
+			}
+		}
+		count[g]++
+	}
+	if count[want] < 2 {
+		return want
+	}
+	for g := 0; g < 100; g++ {
+		if count[g] < 2 {
+			return g
+		}
+	}
+	return want
 }
 
 // watchLaunchRestore restores the pre-launch proxy and machine identity.

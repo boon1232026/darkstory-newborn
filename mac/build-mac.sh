@@ -9,7 +9,7 @@ APP="DarkStory Sessions.app"
 DMG="DarkStorySessions-mac.dmg"
 
 # Go server (backend + embedded web UI)
-GOOS=darwin "$GO" build -trimpath -ldflags="-s -w" -o /tmp/ds-mac-build .
+GOOS=darwin "$GO" build -trimpath -ldflags="-s -w" -o /tmp/ds-mac-build ./cmd/dss
 
 # Native window shell — WKWebView ชี้ไปที่ server ในแอป
 swiftc -O mac/AppMain.swift -o /tmp/ds-mac-ui

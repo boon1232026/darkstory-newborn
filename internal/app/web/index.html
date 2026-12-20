@@ -322,15 +322,15 @@ function cardHTML(slot) {
       </div>
       <div class="row">
         <label class="cb"><b>เครื่องเสมือน #</b><input type="number" id="cfg-mgroup-${slot}" value="${c.machineGroup||0}" min="0" max="99" style="width:56px"></label>
-        <span class="hint" style="margin:0">0 = เครื่องจริง · เลขเดียวกัน = เครื่องเดียวกัน (แชร์โควตา 2 จอ) · คนละเลข = server เห็นคนละเครื่อง</span>
+        <span class="hint" style="margin:0">0 = เครื่องจริง · เลขเดียวกัน = เครื่องเดียวกัน (แชร์โควตา 2 จอ) · <b>auto:</b> ตอนเปิดเกมถ้าเครื่องเต็ม 2 จอ ระบบย้ายไปเลขที่ว่างให้เอง</span>
         <button class="primary sm" onclick="saveCfg('${slot}')">บันทึก</button>
       </div>
       <div class="hint" style="margin-top:4px">เครื่องเสมือน: patch fingerprint ใน dll ของจอนั้นให้ server เห็นเป็นเครื่องอื่น
         (ทำตอนกดเปิดเกม — ปิดเกมก่อนเปลี่ยนเลข) เช่น DS1+DS2=0, DS3+DS4=1 → ล็อกอินได้ 4 จอ</div>
     </div>
 
-    <div class="hint" style="margin-top:0">ลิมิตทางการ <b>2 จอ/เครื่อง</b> — จอเลข <b>เครื่องเสมือน #</b> เดียวกันถูกนับรวมกัน
-      เปิดเกิน 2 จอ? กด <b>⚙ ตั้งค่า</b> แล้วตั้งเลขเครื่องเสมือนคนละเลข (คู่ละ 1 เลข)</div>
+    <div class="hint" style="margin-top:0">ลิมิตทางการ <b>2 จอ/เครื่อง</b> — <b>ไม่ต้องตั้งอะไร:</b> ตอนกดเปิดเกมถ้าเครื่องนั้นเต็ม 2 จอ
+      ระบบย้ายจอไปเครื่องเสมือนที่ว่างให้อัตโนมัติ (จอที่เปิดเองนอกแอพนับเข้าเครื่องจริงด้วย)</div>
     <div class="msg" id="msg-${slot}"></div>
   </div>`;
 }
