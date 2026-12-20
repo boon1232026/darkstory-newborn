@@ -47,8 +47,41 @@ namespace DSFakes
             PatchSystemInfo();
             PatchNetworkInterfaces();
             PatchWMI();
+            // Assembly-CSharp is often already loaded when Doorstop runs -
+            // patch it now AND on future loads.
+            PatchFingerprint();
             AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoaded;
             Log("ready hwid=" + HWID + " mac=" + MAC + " key=" + KEY);
+        }
+
+        // DarkMobile.ClientFingerprint is what the server actually counts.
+        // Wine passes its machine cap because every probe there returns
+        // nothing: empty detail string + no device list. Skip WindowsProbe
+        // so this window reports the same empty detail.
+        static void PatchFingerprint()
+        {
+            try
+            {
+                var t = AccessTools.TypeByName("DarkMobile.ClientFingerprint");
+                if (t == null)
+                {
+                    Log("ClientFingerprint not loaded yet");
+                    return;
+                }
+                var probe = AccessTools.Method(t, "WindowsProbe");
+                if (probe != null)
+                    H.Patch(probe, prefix: new HarmonyMethod(typeof(P), nameof(P.Skip)));
+                var det = AccessTools.PropertyGetter(t, "Detail");
+                if (det != null)
+                    H.Patch(det, postfix: new HarmonyMethod(typeof(P), nameof(P.EmptyStr)));
+                var devid = AccessTools.TypeByName("DarkMobile.DeviceId");
+                var mac = devid == null ? null : AccessTools.PropertyGetter(devid, "Mac");
+                if (mac != null)
+                    H.Patch(mac, postfix: new HarmonyMethod(typeof(P), nameof(P.Mac)));
+                Log("hooked ClientFingerprint: probe=" + (probe != null) +
+                    " detail=" + (det != null) + " mac=" + (mac != null));
+            }
+            catch (Exception e) { Log("fingerprint patch fail: " + e.Message); }
         }
 
         // UnityEngine.SystemInfo.deviceUniqueIdentifier -> our fake hwid
@@ -109,6 +142,7 @@ namespace DSFakes
                 var name = e.LoadedAssembly.GetName().Name;
                 if (!name.Contains("Assembly-CSharp"))
                     return;
+                PatchFingerprint();
                 foreach (var t in e.LoadedAssembly.GetTypes())
                 {
                     foreach (var p in t.GetProperties(
@@ -140,6 +174,8 @@ namespace DSFakes
 
     public static class P
     {
+        public static bool Skip() { return false; }
+        public static void EmptyStr(ref string __result) { __result = ""; }
         public static void Guid(ref string __result) { __result = Boot.HWID; }
         public static void Mac(ref string __result) { __result = Boot.MAC; }
         public static void Key(ref string __result) { __result = Boot.KEY; }
