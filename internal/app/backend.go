@@ -342,10 +342,24 @@ func utf16le(s string) []byte {
 }
 
 func keyPrefixFor(group int) string {
+	return keyPrefixForFamily(0, group)
+}
+
+// keyFamilies: every fingerprint token the game sends. All must be unique
+// per machine group — the server may count any of them toward the quota.
+var keyFamilies = []struct{ stock, vm string }{
+	{stockKeyPrefix, "DSV%02d|"},
+	{"dslc1|", "dsv%02d|"},
+	{"dsrm1|", "dsm%02d|"},
+	{"dsrm1-bind|", "dsm%02d-bind|"},
+}
+
+func keyPrefixForFamily(fam, group int) string {
+	f := keyFamilies[fam]
 	if group <= 0 || group > 99 {
-		return stockKeyPrefix
+		return f.stock
 	}
-	return fmt.Sprintf("DSV%02d|", group)
+	return fmt.Sprintf(f.vm, group)
 }
 
 func gameDLLPath(slot string) string {
@@ -353,29 +367,48 @@ func gameDLLPath(slot string) string {
 		"Managed", "Assembly-CSharp.dll")
 }
 
-var vmKeyPrefixRe = regexp.MustCompile(`D\x00S\x00V\x00[0-9]\x00[0-9]\x00\|\x00`)
+// vmKeyPrefixRes matches an already-patched token per family (same order as
+// keyFamilies) so re-patching to another group finds the previous value.
+var vmKeyPrefixRes = []*regexp.Regexp{
+	regexp.MustCompile(`D\x00S\x00V\x00[0-9]\x00[0-9]\x00\|\x00`),
+	regexp.MustCompile(`d\x00s\x00v\x00[0-9]\x00[0-9]\x00\|\x00`),
+	regexp.MustCompile(`d\x00s\x00m\x00[0-9]\x00[0-9]\x00\|\x00`),
+	regexp.MustCompile(`d\x00s\x00m\x00[0-9]\x00[0-9]\x00-\x00b\x00i\x00n\x00d\x00\|\x00`),
+}
 
 // ensureMachineKey patches the slot's Assembly-CSharp.dll so it reports the
-// fingerprint key of virtual machine #group (0 = the real machine).
+// fingerprint keys of virtual machine #group (0 = the real machine). Every
+// token family (DSCL1|, dslc1|, dsrm1|) gets its own per-group value.
 // "" description means nothing changed.
 func ensureMachineKey(slot string, group int) (string, error) {
-	want := utf16le(keyPrefixFor(group))
 	p := gameDLLPath(slot)
 	data, err := os.ReadFile(p)
 	if err != nil {
 		return "", err
 	}
-	if bytes.Contains(data, want) {
+	var changed []string
+	for fam := range keyFamilies {
+		want := utf16le(keyPrefixForFamily(fam, group))
+		if bytes.Contains(data, want) {
+			continue
+		}
+		patched := false
+		for _, cur := range append([][]byte{utf16le(keyFamilies[fam].stock)}, vmKeyPrefixRes[fam].FindAll(data, -1)...) {
+			if bytes.Contains(data, cur) {
+				data = bytes.ReplaceAll(data, cur, want)
+				patched = true
+			}
+		}
+		if !patched {
+			return "", fmt.Errorf("%s site not found (different game build?)", keyFamilies[fam].stock)
+		}
+		changed = append(changed, keyPrefixForFamily(fam, group))
+	}
+	if len(changed) == 0 {
 		return "", nil
 	}
-	for _, cur := range append([][]byte{utf16le(stockKeyPrefix)}, vmKeyPrefixRe.FindAll(data, -1)...) {
-		if i := bytes.Index(data, cur); i >= 0 {
-			copy(data[i:i+len(cur)], want)
-			if err := os.WriteFile(p, data, 0644); err != nil {
-				return "", err
-			}
-			return keyPrefixFor(group), nil
-		}
+	if err := os.WriteFile(p, data, 0644); err != nil {
+		return "", err
 	}
-	return "", fmt.Errorf("key prefix site not found (different game build?)")
+	return strings.Join(changed, "+"), nil
 }
