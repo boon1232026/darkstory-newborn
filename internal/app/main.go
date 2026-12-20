@@ -50,6 +50,10 @@ var (
 	// recentExits: game processes that exited within sessionLingerTTL.
 	// Their sessions may still count server-side (zombie sessions).
 	recentExits []exitRec
+	// procGroup: group each live pid belonged to on its last sample, so a
+	// corpse is counted against the group it actually ran in — not the
+	// slot's current group (which may have moved on a relaunch).
+	procGroup = map[uint32]int{}
 )
 
 const serverFullTTL = 20 * time.Minute
@@ -148,14 +152,14 @@ func sampler() {
 		alive := map[uint32]bool{}
 		for _, p := range procs {
 			alive[p.PID] = true
+			if c := slots[p.Slot]; c != nil {
+				procGroup[p.PID] = c.MachineGroup
+			}
 		}
 		for _, p := range lastScan {
 			if !alive[p.PID] {
-				g := 0
-				if c := slots[p.Slot]; c != nil {
-					g = c.MachineGroup
-				}
-				recentExits = append(recentExits, exitRec{group: g, at: time.Now()})
+				recentExits = append(recentExits, exitRec{group: procGroup[p.PID], at: time.Now()})
+				delete(procGroup, p.PID)
 			}
 		}
 		cut := time.Now().Add(-sessionLingerTTL)
