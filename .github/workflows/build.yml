@@ -87,6 +87,7 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           gh release delete-asset latest DarkStorySessions-mac.zip -y || true
+          gh release delete-asset latest DarkStoryMonitor.exe -y || true
           gh release delete-asset latest diag.txt -y || true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
