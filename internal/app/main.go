@@ -365,28 +365,16 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	var proxySnap *ProxyState
 	var idSnap *IdentitySnapshot
+	appliedProxy, appliedID := "", ""
 	if cfg.AtLaunch && cfg.Proxy != "" {
 		b := backend.ReadProxy()
 		if err := backend.ApplyProxy(cfg.Proxy); err != nil {
 			logEvent("%s    proxy apply failed: %s", req.Slot, err)
 		} else {
 			proxySnap = &b
+			appliedProxy = cfg.Proxy
 			logEvent("%s    proxy %s applied for %ds", req.Slot, cfg.Proxy, cfg.HoldSec)
 		}
-	}
-	if cfg.FakeID && cfg.MachineID != "" {
-		snap := backend.CaptureIdentity()
-		fake := cfg.MachineID
-		if err := backend.ApplyIdentity(fake, "{"+fake+"}", "{"+fake+"}"); err != nil {
-			logEvent("%s    machine-id apply failed: %s", req.Slot, err)
-		} else {
-			idSnap = &snap
-			logEvent("%s    machine-id %s applied for %ds", req.Slot, fake, cfg.HoldSec)
-		}
-	}
-	if proxySnap != nil || idSnap != nil {
-		go watchLaunchRestore(req.Slot, proxySnap, cfg.Proxy, idSnap,
-			cfg.MachineID, cfg.HoldSec, cfg.HoldUntilExit)
 	}
 	// Auto machine group: if the requested group's server fingerprint quota
 	// is already full (2 running sessions), move this slot to the first
@@ -406,6 +394,33 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	} else if msg != "" {
 		logEvent("%s    machine key -> %s", req.Slot, msg)
 	}
+	// Machine identity: group >0 always gets a stable per-group fake GUID
+	// (one GUID per virtual machine, held until the game exits) so the
+	// server sees each group as a separate machine — like Wine where the
+	// real hardware ID is absent.
+	fake, autoID := cfg.MachineID, false
+	if cfg.MachineGroup > 0 {
+		fake = autoGroupMachineID(req.Slot, cfg)
+		autoID = true
+	}
+	if fake != "" && (cfg.FakeID || autoID) {
+		if !backend.IsAdmin() {
+			logEvent("%s    machine-id skipped: admin required", req.Slot)
+		} else {
+			snap := backend.CaptureIdentity()
+			if err := backend.ApplyIdentity(fake, "{"+fake+"}", "{"+fake+"}"); err != nil {
+				logEvent("%s    machine-id apply failed: %s", req.Slot, err)
+			} else {
+				idSnap = &snap
+				appliedID = fake
+				logEvent("%s    machine-id %s applied (เครื่องเสมือน #%d)", req.Slot, fake, cfg.MachineGroup)
+			}
+		}
+	}
+	if proxySnap != nil || idSnap != nil {
+		go watchLaunchRestore(req.Slot, proxySnap, appliedProxy, idSnap,
+			appliedID, cfg.HoldSec, cfg.HoldUntilExit || autoID)
+	}
 	msg, err := backend.OpenGame(req.Slot, *cfg)
 	if err != nil {
 		apiFail(w, err.Error())
@@ -416,6 +431,44 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	lastLaunchMu.Unlock()
 	logEvent("%s    %s", req.Slot, msg)
 	apiOK(w, msg)
+}
+
+// autoGroupMachineID returns the stable fake MachineGuid for the slot's
+// machine group: every slot in the group shares one GUID (one virtual
+// machine), generated on first use and never colliding with another
+// group's ID. Persists the choice into the slot's config.
+func autoGroupMachineID(slot string, cfg *SlotConfig) string {
+	mu.Lock()
+	defer mu.Unlock()
+	used := map[string]bool{}
+	mateID := ""
+	for s, c := range slots {
+		if c == nil || c.MachineID == "" {
+			continue
+		}
+		if c.MachineGroup == cfg.MachineGroup && s != slot {
+			if mateID == "" {
+				mateID = c.MachineID
+			}
+		} else if c.MachineGroup != cfg.MachineGroup {
+			used[strings.ToLower(c.MachineID)] = true
+		}
+	}
+	mine := mateID
+	if mine == "" {
+		mine = cfg.MachineID
+	}
+	for mine == "" || used[strings.ToLower(mine)] {
+		mine = newGUID()
+	}
+	if cfg.MachineID != mine || !cfg.FakeID || !cfg.HoldUntilExit {
+		cfg.MachineID = mine
+		cfg.FakeID = true
+		cfg.HoldUntilExit = true
+		slots[slot] = cfg
+		saveSlots(slots)
+	}
+	return mine
 }
 
 // slotRunning reports whether the slot currently has a running game process.
