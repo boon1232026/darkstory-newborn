@@ -1076,6 +1076,9 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 				"DS_HWID="+cfg.MachineID,
 				"DS_MAC="+cfg.MAC,
 				"DS_KEY="+keyPrefixFor(cfg.MachineGroup)+cfg.MachineID,
+				// full Wine parity: window reports no hwid/MAC at all ->
+				// FlagNoId + "noid" detail, nothing to count as one machine
+				"DS_NOID=1",
 			)
 		}
 	} else {

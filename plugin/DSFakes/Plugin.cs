@@ -27,6 +27,9 @@ namespace DSFakes
         internal static readonly string HWID = Env("DS_HWID", "11111111-2222-3333-4444-555555555555");
         internal static readonly string MAC  = Env("DS_MAC",  "02:00:00:00:00:01");
         internal static readonly string KEY  = Env("DS_KEY",  "DSV00|" + HWID);
+        // DS_NOID=1 = full Wine parity: no hwid, no MAC -> FlagNoId +
+        // "noid" detail, server has nothing to count as one machine.
+        internal static readonly bool NOID = Env("DS_NOID", "") == "1";
         static Harmony H;
 
         static string Env(string n, string d)
@@ -50,7 +53,7 @@ namespace DSFakes
             // patch it now AND on future loads.
             PatchFingerprint();
             AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoaded;
-            Log("ready hwid=" + HWID + " mac=" + MAC + " key=" + KEY);
+            Log("ready hwid=" + (NOID ? "<noid>" : HWID) + " mac=" + (NOID ? "<noid>" : MAC) + " key=" + KEY);
         }
 
         // DarkMobile.ClientFingerprint is what the server actually counts.
@@ -165,8 +168,8 @@ namespace DSFakes
     {
         public static bool Skip() { return false; }
         public static void EmptyStr(ref string __result) { __result = ""; }
-        public static void Guid(ref string __result) { __result = Boot.HWID; }
-        public static void Mac(ref string __result) { __result = Boot.MAC; }
+        public static void Guid(ref string __result) { __result = Boot.NOID ? "" : Boot.HWID; }
+        public static void Mac(ref string __result) { __result = Boot.NOID ? "" : Boot.MAC; }
         public static void Key(ref string __result) { __result = Boot.KEY; }
         public static void NoIfs(ref System.Net.NetworkInformation.NetworkInterface[] __result)
         {
