@@ -222,13 +222,13 @@ func parseGUID(s string) (windows.GUID, error) {
 	d2, _ := strconv.ParseUint(p[1], 16, 16)
 	d3, _ := strconv.ParseUint(p[2], 16, 16)
 	var d4 [8]byte
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 2; i++ {
 		v, _ := strconv.ParseUint(p[3][2*i:2*i+2], 16, 8)
 		d4[i] = byte(v)
 	}
 	for i := 0; i < 6; i++ {
 		v, _ := strconv.ParseUint(p[4][2*i:2*i+2], 16, 8)
-		d4[4+i] = byte(v)
+		d4[2+i] = byte(v)
 	}
 	return windows.GUID{Data1: uint32(d1), Data2: uint16(d2), Data3: uint16(d3), Data4: d4}, nil
 }
