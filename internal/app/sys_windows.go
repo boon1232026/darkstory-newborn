@@ -1083,14 +1083,14 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 	// in a virtual-machine group reads its own hwid/MAC/key in-process —
 	// no shared registry or real-adapter changes, same as running on Wine.
 	var env []string
-	if cfg.MachineGroup > 0 {
+	if !cfg.NoFake && cfg.KeyID > 0 {
 		if err := deployFakes(folder); err != nil {
 			logEvent("%s    fakes deploy failed: %s", slot, err)
 		} else {
 			env = append(os.Environ(),
 				"DS_HWID="+cfg.MachineID,
 				"DS_MAC="+cfg.MAC,
-				"DS_KEY="+keyPrefixFor(cfg.MachineGroup)+cfg.MachineID,
+				"DS_KEY="+keyPrefixFor(cfg.KeyID)+cfg.MachineID,
 				// NOID off: each group sends its own fake hwid instead of
 				// none - noid clients got capped at 2 per IP (reason 2)
 				"DS_NOID=0",

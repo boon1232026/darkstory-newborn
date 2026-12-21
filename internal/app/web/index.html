@@ -322,15 +322,13 @@ function cardHTML(slot) {
         <label class="cb"><input type="checkbox" id="cfg-holdUntilExit-${slot}" ${c.holdUntilExit?'checked':''}> ค้างจนเกมปิด</label>
       </div>
       <div class="row">
-        <label class="cb"><b>เครื่องเสมือน #</b><input type="number" id="cfg-mgroup-${slot}" value="${c.machineGroup||0}" min="-1" max="99" style="width:56px"></label>
-        <span class="hint" style="margin:0">เลขเครื่องของจอนี้ — <b>1 จอ = 1 เครื่อง</b> ต้องไม่ซ้ำกับจออื่น (ระบบแยกให้เองอัตโนมัติตอนเปิดเกม) · <b>-1 = เครื่องจริง</b> ไม่ปลอม fingerprint</span>
+        <span class="hint" style="margin:0">key <b>#${c.keyID||'—'}</b> — identity ของจอนี้ ระบบออกให้เอง ไม่ซ้ำกับจอไหนเลย (server เตะ key ระบบออกใบใหม่ให้อัตโนมัติ)</span>
+        <label class="cb"><input type="checkbox" id="cfg-nofake-${slot}" ${c.noFake?'checked':''}> เครื่องจริง (ไม่ปลอม)</label>
         <button class="primary sm" onclick="saveCfg('${slot}')">บันทึก</button>
       </div>
-      <div class="hint" style="margin-top:4px">เครื่องเสมือน: patch fingerprint ใน dll ของจอนั้นให้ server เห็นเป็นเครื่องอื่น
-        (ทำตอนกดเปิดเกม — ปิดเกมก่อนเปลี่ยนเลข) เช่น DS1=1, DS2=2, DS3=3 … → แต่ละจอเป็นเครื่องของตัวเอง</div>
     </div>
 
-    <div class="hint" style="margin-top:0">ลิมิตทางการ <b>2 จอ/เครื่อง</b> — <b>ไม่ต้องตั้งอะไร:</b> ทุกจอที่เปิดผ่านแอพได้เครื่องเสมือนของตัวเอง
+    <div class="hint" style="margin-top:0">ลิมิตทางการ <b>2 จอ/เครื่อง</b> — <b>ไม่ต้องตั้งอะไร:</b> ทุกจอที่เปิดผ่านแอพเป็นเครื่องของตัวเอง
       (fingerprint ไม่ซ้ำใครเลย) — จอที่เปิดเองนอกแอพนับเป็นเครื่องจริง</div>
     <div class="msg" id="msg-${slot}"></div>
   </div>`;
@@ -352,7 +350,8 @@ async function saveCfg(s){
     atLaunch: $('#cfg-atLaunch-'+s).checked,
     hold: +$('#cfg-hold-'+s).value||45,
     holdUntilExit: $('#cfg-holdUntilExit-'+s).checked,
-    machineGroup: +$('#cfg-mgroup-'+s).value||0,
+    keyID: (slots[s]&&slots[s].keyID)||0,
+    noFake: $('#cfg-nofake-'+s).checked,
     bind: (slots[s]&&slots[s].bind)||false,
   };
   post('/api/slot',{slot:s,cfg}, $('#msg-'+s));

@@ -101,7 +101,9 @@ type SlotConfig struct {
 	Bind          bool   `json:"bind"`
 	MachineID     string `json:"machineID"` // fake machine GUID for this slot
 	FakeID        bool   `json:"fakeID"`    // apply MachineID at launch
-	MachineGroup  int    `json:"machineGroup"` // virtual machine # (0 = real machine); slots sharing a group share the server fingerprint quota
+	KeyID         int    `json:"keyID"`     // this slot's fingerprint key index — allocated once, never reused (the server remembers keys)
+	NoFake        bool   `json:"noFake"`    // launch as the real machine — no fingerprint spoofing
+	MachineGroup  int    `json:"machineGroup,omitempty"` // legacy field — migrated into KeyID on load
 }
 
 // VMInfo describes a VMware Workstation VM known to this machine.
@@ -306,6 +308,9 @@ func loadSlots() map[string]*SlotConfig {
 			if c.MachineID == "" {
 				c.MachineID = newGUID()
 			}
+			if c.KeyID == 0 && c.MachineGroup > 0 {
+				c.KeyID = c.MachineGroup
+			}
 			m[s] = &c
 		}
 	}
@@ -327,8 +332,8 @@ func saveSlots(m map[string]*SlotConfig) {
 // inside DarkMobile.ClientFingerprint::Build. Rewriting that 6-char prefix in
 // the slot's own copy of Assembly-CSharp.dll makes the slot report a different
 // key while keeping flags/detail clean, so the server counts it as a separate
-// machine with its own 2-window quota. Slots given the same group number share
-// one virtual machine (and its quota); group 0 restores the stock prefix.
+// machine with its own 2-window quota. Each slot owns one key index forever;
+// key 0 restores the stock prefix (real machine).
 
 const stockKeyPrefix = "DSCL1|"
 
@@ -342,12 +347,12 @@ func utf16le(s string) []byte {
 	return b
 }
 
-func keyPrefixFor(group int) string {
-	return keyPrefixForFamily(0, group)
+func keyPrefixFor(keyID int) string {
+	return keyPrefixForFamily(0, keyID)
 }
 
 // keyFamilies: every fingerprint token the game sends. All must be unique
-// per machine group — the server may count any of them toward the quota.
+// per slot key — the server may count any of them toward the quota.
 var keyFamilies = []struct{ stock, vm string }{
 	{stockKeyPrefix, "DSV%02d|"},
 	{"dslc1|", "dsv%02d|"},
@@ -355,12 +360,12 @@ var keyFamilies = []struct{ stock, vm string }{
 	{"dsrm1-bind|", "dsm%02d-bind|"},
 }
 
-func keyPrefixForFamily(fam, group int) string {
+func keyPrefixForFamily(fam, keyID int) string {
 	f := keyFamilies[fam]
-	if group <= 0 || group > 99 {
+	if keyID <= 0 || keyID > 999 {
 		return f.stock
 	}
-	return fmt.Sprintf(f.vm, group)
+	return fmt.Sprintf(f.vm, keyID)
 }
 
 func gameDLLPath(slot string) string {
@@ -371,17 +376,17 @@ func gameDLLPath(slot string) string {
 // vmKeyPrefixRes matches an already-patched token per family (same order as
 // keyFamilies) so re-patching to another group finds the previous value.
 var vmKeyPrefixRes = []*regexp.Regexp{
-	regexp.MustCompile(`D\x00S\x00V\x00[0-9]\x00[0-9]\x00\|\x00`),
-	regexp.MustCompile(`d\x00s\x00v\x00[0-9]\x00[0-9]\x00\|\x00`),
-	regexp.MustCompile(`d\x00s\x00m\x00[0-9]\x00[0-9]\x00\|\x00`),
-	regexp.MustCompile(`d\x00s\x00m\x00[0-9]\x00[0-9]\x00-\x00b\x00i\x00n\x00d\x00\|\x00`),
+	regexp.MustCompile(`D\x00S\x00V\x00[0-9]\x00[0-9]\x00([0-9]\x00)?\|\x00`),
+	regexp.MustCompile(`d\x00s\x00v\x00[0-9]\x00[0-9]\x00([0-9]\x00)?\|\x00`),
+	regexp.MustCompile(`d\x00s\x00m\x00[0-9]\x00[0-9]\x00([0-9]\x00)?\|\x00`),
+	regexp.MustCompile(`d\x00s\x00m\x00[0-9]\x00[0-9]\x00([0-9]\x00)?-\x00b\x00i\x00n\x00d\x00\|\x00`),
 }
 
 // ensureMachineKey patches the slot's Assembly-CSharp.dll so it reports the
-// fingerprint keys of virtual machine #group (0 = the real machine). Every
-// token family (DSCL1|, dslc1|, dsrm1|) gets its own per-group value.
+// fingerprint keys of key index keyID (0 = the real machine). Every token
+// family (DSCL1|, dslc1|, dsrm1|) gets its own per-key value.
 // "" description means nothing changed.
-func ensureMachineKey(slot string, group int) (string, error) {
+func ensureMachineKey(slot string, keyID int) (string, error) {
 	p := gameDLLPath(slot)
 	data, err := os.ReadFile(p)
 	if err != nil {
@@ -389,7 +394,7 @@ func ensureMachineKey(slot string, group int) (string, error) {
 	}
 	var changed []string
 	for fam := range keyFamilies {
-		want := utf16le(keyPrefixForFamily(fam, group))
+		want := utf16le(keyPrefixForFamily(fam, keyID))
 		if bytes.Contains(data, want) {
 			continue
 		}
@@ -403,7 +408,7 @@ func ensureMachineKey(slot string, group int) (string, error) {
 		if !patched {
 			return "", fmt.Errorf("%s site not found (different game build?)", keyFamilies[fam].stock)
 		}
-		changed = append(changed, keyPrefixForFamily(fam, group))
+		changed = append(changed, keyPrefixForFamily(fam, keyID))
 	}
 	if len(changed) == 0 {
 		return "", nil

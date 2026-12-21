@@ -35,17 +35,17 @@ var (
 	lastTotalMem float64
 
 	// Server-side fingerprint quota: when the game server NACKs a login
-	// with DS_CLIENTLIMIT (seen in Player.log) the machine group behind it
-	// is marked full for serverFullTTL — ownMachineGroup then moves the
-	// slot to a fresh group (zombie sessions hold the old key).
+	// with DS_CLIENTLIMIT (seen in Player.log) the key behind it is marked
+	// full for serverFullTTL — the slot then mints a fresh identity (new
+	// key index + GUID + MAC; zombie sessions hold the old key).
 	lastLaunchMu sync.Mutex
 	lastLaunch   struct {
 		slot  string
-		group int
+		keyID int
 		at    time.Time
 	}
-	serverFull   = map[int]time.Time{}
-	serverFullMu sync.Mutex
+	keyFull   = map[int]time.Time{}
+	keyFullMu sync.Mutex
 )
 
 const serverFullTTL = 20 * time.Minute
@@ -330,47 +330,51 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 			logEvent("%s    proxy %s applied for %ds", req.Slot, cfg.Proxy, cfg.HoldSec)
 		}
 	}
-	// One window = one virtual machine: the slot owns a machine group no
-	// other slot uses, so its fingerprint key can never be sent by a
-	// second window. If the slot's own key is marked full server-side
-	// (lingering sessions), it is moved to a fresh group — with a fresh
-	// identity. Skipped while the slot's game is running.
-	if !slotRunning(req.Slot) {
-		if g := ownMachineGroup(req.Slot, cfg); g != cfg.MachineGroup {
-			logEvent("%s    เครื่องเสมือน #%d -> #%d (1 จอ = 1 เครื่อง)", req.Slot, cfg.MachineGroup, g)
-			mu.Lock()
-			cfg.MachineGroup = g
-			cfg.MachineID = ""
-			cfg.MAC = ""
-			slots[req.Slot] = cfg
-			saveSlots(slots)
-			mu.Unlock()
+	// One window = one machine: the slot owns a fingerprint key index no
+	// other slot ever gets — key numbers are burned permanently because
+	// the server remembers them. If the slot's own key is marked full
+	// server-side (lingering sessions), the slot mints a fresh identity:
+	// new key + new GUID + new MAC. Skipped while the game is running.
+	spoof := !cfg.NoFake
+	if spoof && !slotRunning(req.Slot) && (cfg.KeyID == 0 || keyFullServer(cfg.KeyID)) {
+		old := cfg.KeyID
+		mu.Lock()
+		cfg.KeyID = allocKeyID()
+		cfg.MachineID = ""
+		cfg.MAC = ""
+		slots[req.Slot] = cfg
+		saveSlots(slots)
+		mu.Unlock()
+		if old > 0 {
+			logEvent("%s    key #%d เต็มฝั่ง server -> identity ใหม่ key #%d", req.Slot, old, cfg.KeyID)
+		} else {
+			logEvent("%s    key #%d — เครื่องของจอนี้ ไม่ซ้ำกับจอไหน", req.Slot, cfg.KeyID)
 		}
 	}
-	if msg, err := ensureMachineKey(req.Slot, cfg.MachineGroup); err != nil {
-		logEvent("%s    machine-group %d: %s", req.Slot, cfg.MachineGroup, err)
+	keyID := cfg.KeyID
+	if cfg.NoFake {
+		keyID = 0 // restore the stock prefix on a previously patched folder
+	}
+	if msg, err := ensureMachineKey(req.Slot, keyID); err != nil {
+		logEvent("%s    key #%d: %s", req.Slot, keyID, err)
 	} else if msg != "" {
 		logEvent("%s    machine key -> %s", req.Slot, msg)
 	}
-	// Auto per-machine MAC: every slot gets a stable random MAC (one per
-	// virtual machine) so the game's DeviceMac fingerprint differs per
-	// window — like Wine where no real adapter exists. The real adapter
-	// is never touched: the MAC the game sends is faked in-process
-	// (DSFakes DeviceId.Mac + -darkMac), and bouncing the NIC could leave
-	// it disabled and kill the machine's network.
-	if cfg.MachineGroup > 0 {
-		cfg.MAC = autoGroupMAC(req.Slot, cfg)
+	// Auto per-slot MAC: a stable random MAC the game reports (faked
+	// in-process — the real adapter is never touched), unique across
+	// slots, remembered in the slot's config.
+	if spoof {
+		cfg.MAC = ensureFakeMAC(req.Slot, cfg)
 		if cfg.AdapterGUID == "" {
 			cfg.AdapterGUID = defaultAdapterGUID()
 		}
 	}
-	// Machine identity: every slot is its own virtual machine and always
-	// gets a stable fake GUID (held until the game exits) so the server
-	// sees each window as a separate machine — like Wine where the real
-	// hardware ID is absent.
+	// Machine identity: every slot owns a stable fake GUID (held until
+	// the game exits) so the server sees each window as a separate
+	// machine — like Wine where the real hardware ID is absent.
 	fake, autoID := cfg.MachineID, false
-	if cfg.MachineGroup > 0 {
-		fake = autoGroupMachineID(req.Slot, cfg)
+	if spoof {
+		fake = ensureFakeID(req.Slot, cfg)
 		autoID = true
 	}
 	if fake != "" && (cfg.FakeID || autoID) {
@@ -383,7 +387,7 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 			} else {
 				idSnap = &snap
 				appliedID = fake
-				logEvent("%s    machine-id %s applied (เครื่องเสมือน #%d)", req.Slot, fake, cfg.MachineGroup)
+				logEvent("%s    machine-id %s applied (key #%d)", req.Slot, fake, keyID)
 			}
 		}
 	}
@@ -397,37 +401,26 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lastLaunchMu.Lock()
-	lastLaunch.slot, lastLaunch.group, lastLaunch.at = req.Slot, cfg.MachineGroup, time.Now()
+	lastLaunch.slot, lastLaunch.keyID, lastLaunch.at = req.Slot, keyID, time.Now()
 	lastLaunchMu.Unlock()
 	logEvent("%s    %s", req.Slot, msg)
 	apiOK(w, msg)
 }
 
-// autoGroupMachineID returns the stable fake MachineGuid for the slot's
-// machine group: one GUID per virtual machine, generated on first use
-// and never colliding with another group's ID. Persists the choice into
-// the slot's config.
-func autoGroupMachineID(slot string, cfg *SlotConfig) string {
+// ensureFakeID returns the slot's persistent fake MachineGuid — unique
+// across all slots, generated on first use and remembered in the slot's
+// config. The ID only changes when the slot's key is kicked server-side
+// and the whole identity is minted fresh.
+func ensureFakeID(slot string, cfg *SlotConfig) string {
 	mu.Lock()
 	defer mu.Unlock()
 	used := map[string]bool{}
-	mateID := ""
 	for s, c := range slots {
-		if c == nil || c.MachineID == "" {
-			continue
-		}
-		if c.MachineGroup == cfg.MachineGroup && s != slot {
-			if mateID == "" {
-				mateID = c.MachineID
-			}
-		} else if c.MachineGroup != cfg.MachineGroup {
+		if s != slot && c != nil && c.MachineID != "" {
 			used[strings.ToLower(c.MachineID)] = true
 		}
 	}
-	mine := mateID
-	if mine == "" {
-		mine = cfg.MachineID
-	}
+	mine := cfg.MachineID
 	for mine == "" || used[strings.ToLower(mine)] {
 		mine = newGUID()
 	}
@@ -441,30 +434,18 @@ func autoGroupMachineID(slot string, cfg *SlotConfig) string {
 	return mine
 }
 
-// autoGroupMAC returns the stable spoofed MAC for the slot's machine
-// group (one per virtual machine, unique across groups), persisted to
-// the slot's config.
-func autoGroupMAC(slot string, cfg *SlotConfig) string {
+// ensureFakeMAC returns the slot's persistent fake MAC — unique across
+// all slots, generated on first use and remembered in the slot's config.
+func ensureFakeMAC(slot string, cfg *SlotConfig) string {
 	mu.Lock()
 	defer mu.Unlock()
 	used := map[string]bool{}
-	mateID := ""
 	for s, c := range slots {
-		if c == nil || c.MAC == "" {
-			continue
-		}
-		if c.MachineGroup == cfg.MachineGroup && s != slot {
-			if mateID == "" {
-				mateID = c.MAC
-			}
-		} else if c.MachineGroup != cfg.MachineGroup {
+		if s != slot && c != nil && c.MAC != "" {
 			used[strings.ToUpper(c.MAC)] = true
 		}
 	}
-	mine := mateID
-	if mine == "" {
-		mine = cfg.MAC
-	}
+	mine := cfg.MAC
 	for mine == "" || used[strings.ToUpper(mine)] {
 		mine = randomMAC()
 	}
@@ -502,52 +483,59 @@ func slotRunning(slot string) bool {
 	return false
 }
 
-// ownMachineGroup returns the machine-group number this slot owns alone:
-// the current one when it is >0, unused by any other slot and not marked
-// full server-side — else the smallest free positive number. Slots never
-// share a fingerprint key (1 window = 1 machine), so a DS_CLIENTLIMIT on
-// that key can only mean lingering sessions — a fresh number escapes it.
-func ownMachineGroup(slot string, cfg *SlotConfig) int {
-	mu.Lock()
-	defer mu.Unlock()
-	// -1 = explicit opt-out: the real machine, launched with no fakes —
-	// an escape hatch when injection itself is the problem.
-	if cfg.MachineGroup == -1 {
-		return -1
+// keyStateFile persists the high-water mark for key indexes: once a
+// number is handed out it is burned forever — the game server remembers
+// fingerprint keys, so reusing a number (even after the slot is deleted)
+// could collide with a key the server still counts.
+var keyStateFile = filepath.Join(appDir(), "keys.json")
+
+// allocKeyID hands out a fingerprint-key index that was never used
+// before and records the new high-water mark. Caller must hold mu.
+func allocKeyID() int {
+	var st struct {
+		NextKeyID int `json:"nextKeyID"`
 	}
-	taken := map[int]bool{}
-	for s, c := range slots {
-		if s != slot && c != nil && c.MachineGroup > 0 {
-			taken[c.MachineGroup] = true
+	if data, err := os.ReadFile(keyStateFile); err == nil {
+		_ = json.Unmarshal(data, &st)
+	}
+	if st.NextKeyID < 1 {
+		// first run on the key scheme (or lost state file): skip indexes
+		// the current slots already own
+		st.NextKeyID = 1
+		for _, c := range slots {
+			if c != nil && c.KeyID >= st.NextKeyID {
+				st.NextKeyID = c.KeyID + 1
+			}
 		}
 	}
-	if cfg.MachineGroup > 0 && !taken[cfg.MachineGroup] && !groupFullServer(cfg.MachineGroup) {
-		return cfg.MachineGroup
+	id := st.NextKeyID
+	st.NextKeyID++
+	if data, err := json.Marshal(st); err == nil {
+		_ = os.WriteFile(keyStateFile, data, 0644)
 	}
-	for g := 1; ; g++ {
-		if !taken[g] && !groupFullServer(g) {
-			return g
-		}
-	}
+	return id
 }
 
-func groupFullServer(g int) bool {
-	serverFullMu.Lock()
-	defer serverFullMu.Unlock()
-	t, ok := serverFull[g]
+func keyFullServer(keyID int) bool {
+	keyFullMu.Lock()
+	defer keyFullMu.Unlock()
+	t, ok := keyFull[keyID]
 	return ok && time.Since(t) < serverFullTTL
 }
 
-func markGroupFull(g int) {
-	serverFullMu.Lock()
-	serverFull[g] = time.Now()
-	serverFullMu.Unlock()
+func markKeyFull(keyID int) {
+	if keyID <= 0 {
+		return
+	}
+	keyFullMu.Lock()
+	keyFull[keyID] = time.Now()
+	keyFullMu.Unlock()
 }
 
-func clearGroupFull(g int) {
-	serverFullMu.Lock()
-	delete(serverFull, g)
-	serverFullMu.Unlock()
+func clearKeyFull(keyID int) {
+	keyFullMu.Lock()
+	delete(keyFull, keyID)
+	keyFullMu.Unlock()
 }
 
 // ---------- Player.log watcher ----------
@@ -596,20 +584,20 @@ func playerLogWatcher() {
 			switch {
 			case strings.Contains(line, "CLIENTLIMIT"):
 				lastLaunchMu.Lock()
-				slot, g, fresh := lastLaunch.slot, lastLaunch.group, time.Since(lastLaunch.at) < 10*time.Minute
+				slot, keyID, fresh := lastLaunch.slot, lastLaunch.keyID, time.Since(lastLaunch.at) < 10*time.Minute
 				lastLaunchMu.Unlock()
 				if fresh {
-					markGroupFull(g)
-					logEvent("%s    server เตะ: เครื่องเสมือน #%d เต็มฝั่ง server — รอบเปิดถัดไปข้ามเครื่องนี้ให้เอง", slot, g)
+					markKeyFull(keyID)
+					logEvent("%s    server เตะ: key #%d เต็มฝั่ง server — รอบเปิดถัดไปออก identity ใหม่ให้เอง", slot, keyID)
 				} else {
-					logEvent("server เตะจอที่เพิ่งล็อกอิน (clientlimit) — เปิดจอถัดไประบบจะข้ามเครื่องที่เต็มให้เอง")
+					logEvent("server เตะจอที่เพิ่งล็อกอิน (clientlimit) — เปิดจอถัดไประบบจะออก identity ใหม่ให้เอง")
 				}
 			case strings.Contains(line, "LOGIN_ACK"):
 				lastLaunchMu.Lock()
-				g, fresh := lastLaunch.group, time.Since(lastLaunch.at) < 10*time.Minute
+				keyID, fresh := lastLaunch.keyID, time.Since(lastLaunch.at) < 10*time.Minute
 				lastLaunchMu.Unlock()
 				if fresh {
-					clearGroupFull(g)
+					clearKeyFull(keyID)
 				}
 			}
 		}
@@ -704,6 +692,9 @@ func handleSlot(w http.ResponseWriter, r *http.Request) {
 		req.Cfg.HoldSec = 5
 	}
 	mu.Lock()
+	// KeyID is server-managed (allocated once, never reused) — a settings
+	// form posting a stale or empty value must not overwrite it.
+	req.Cfg.KeyID = slots[req.Slot].KeyID
 	slots[req.Slot] = &req.Cfg
 	mu.Unlock()
 	saveSlots(slots)
