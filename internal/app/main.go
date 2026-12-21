@@ -46,6 +46,13 @@ var (
 	}
 	keyFull   = map[int]time.Time{}
 	keyFullMu sync.Mutex
+
+	// Kick attribution: Player.log is shared by all windows, so a
+	// CLIENTLIMIT line doesn't say which slot was rejected — a window
+	// that dies within kickWindow of the kick is the rejected one.
+	lastKickMu  sync.Mutex
+	lastKickAt  time.Time
+	prevRunning = map[string]bool{}
 )
 
 const serverFullTTL = 20 * time.Minute
@@ -142,7 +149,27 @@ func sampler() {
 		if len(history) > 180 {
 			history = history[len(history)-180:]
 		}
+		running := map[string]bool{}
+		for _, p := range procs {
+			running[p.Slot] = true
+		}
+		lastKickMu.Lock()
+		recentKick := time.Since(lastKickAt) < 60*time.Second
+		lastKickMu.Unlock()
+		var kicked []string
+		for s, was := range prevRunning {
+			if was && !running[s] && recentKick {
+				if c := slots[s]; c != nil && c.KeyID > 0 {
+					markKeyFull(c.KeyID)
+					kicked = append(kicked, fmt.Sprintf("%s(%d)", s, c.KeyID))
+				}
+			}
+		}
+		prevRunning = running
 		mu.Unlock()
+		for _, k := range kicked {
+			logEvent("%s ตายหลัง server เตะ — เบิร์น key ของจอนั้น (เปิดใหม่ได้ identity ใหม่)", k)
+		}
 		time.Sleep(2 * time.Second)
 	}
 }
@@ -596,6 +623,9 @@ func playerLogWatcher() {
 		for _, line := range strings.Split(string(data), "\n") {
 			switch {
 			case strings.Contains(line, "CLIENTLIMIT"):
+				lastKickMu.Lock()
+				lastKickAt = time.Now()
+				lastKickMu.Unlock()
 				lastLaunchMu.Lock()
 				slot, keyID, fresh := lastLaunch.slot, lastLaunch.keyID, time.Since(lastLaunch.at) < 10*time.Minute
 				lastLaunchMu.Unlock()

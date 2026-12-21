@@ -1077,6 +1077,17 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 				return "", fmt.Errorf("copied %s but game exe still missing", folder)
 			}
 		}
+		// The fresh copy restored the stock Assembly-CSharp.dll over any
+		// earlier patch — re-apply this slot's key prefix now.
+		keyID := cfg.KeyID
+		if cfg.NoFake {
+			keyID = 0
+		}
+		if msg, kerr := ensureMachineKey(slot, keyID); kerr != nil {
+			logEvent("%s    key re-patch after copy: %s", slot, kerr)
+		} else if msg != "" {
+			logEvent("%s    machine key -> %s", slot, msg)
+		}
 		logEvent("%s    folder copied - launching", slot)
 	}
 	// Per-process fake machine identity (Doorstop + DSFakes): every window
