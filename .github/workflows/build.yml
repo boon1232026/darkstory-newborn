@@ -38,6 +38,7 @@ jobs:
 
   mac:
     runs-on: macos-latest
+    continue-on-error: true # never blocks the Windows release below
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -69,7 +70,9 @@ jobs:
           path: DarkStorySessions-mac.dmg
 
   release:
-    needs: [windows, mac]
+    # Windows-only: publishes the exe right after the windows job — the
+    # mac dmg builds in parallel and lands as a run artifact instead.
+    needs: [windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -82,7 +85,9 @@ jobs:
           tag_name: latest
           name: Latest build
           prerelease: true
-          files: "*"
+          files: |
+            DarkStorySessions.exe
+            DarkStorySessions-Setup.exe
       - name: Remove stale assets from "latest"
         if: github.ref == 'refs/heads/main'
         run: |
