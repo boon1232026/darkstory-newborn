@@ -1008,7 +1008,13 @@ func (w *winBackend) CreateSlot(name string) (string, error) {
 	go func() {
 		cmd := exec.Command("xcopy", src, dst+`\`, "/E", "/I", "/H", "/Y")
 		if out, err := cmd.CombinedOutput(); err != nil {
-			logEvent("%s    copy failed: %s", name, strings.TrimSpace(string(out)))
+			// xcopy dumps every copied file before the actual error —
+			// keep only the tail where the cause is (disk full, etc.)
+			msg := strings.TrimSpace(string(out))
+			if len(msg) > 300 {
+				msg = "…" + msg[len(msg)-300:]
+			}
+			logEvent("%s    copy failed: %s", name, msg)
 		} else {
 			logEvent("%s    folder copied - ready to open", name)
 		}
@@ -1068,7 +1074,11 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 		logEvent("%s    slot folder incomplete - copying template -> %s (wait)", slot, folder)
 		cmd := exec.Command("xcopy", src, folder+`\`, "/E", "/I", "/H", "/Y")
 		if out, cerr := cmd.CombinedOutput(); cerr != nil {
-			return "", fmt.Errorf("copy failed: %s", strings.TrimSpace(string(out)))
+			msg := strings.TrimSpace(string(out))
+			if len(msg) > 300 {
+				msg = "…" + msg[len(msg)-300:]
+			}
+			return "", fmt.Errorf("copy failed: %s", msg)
 		}
 		if _, serr := os.Stat(exe); serr != nil {
 			exe = filepath.Join(folder, LauncherExe)
