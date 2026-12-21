@@ -140,6 +140,7 @@ type IdentitySnapshot struct {
 
 type Status struct {
 	Mode        string                `json:"mode"` // "windows" or "demo"
+	Version     string                `json:"version"`
 	Admin       bool                  `json:"admin"`
 	Time        string                `json:"time"`
 	Procs       []Proc                `json:"procs"`

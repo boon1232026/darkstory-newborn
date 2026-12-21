@@ -152,6 +152,7 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
 
 <div class="bar">
   <h1>DARKSTORY&nbsp;&nbsp;/&nbsp;&nbsp;SESSIONS</h1>
+  <span class="badge" id="verBadge" title="build version"></span>
   <span class="badge" id="modeBadge">…</span>
   <span class="badge" id="adminBadge">…</span>
   <span class="badge" id="timeBadge"></span>
@@ -486,6 +487,7 @@ function slotSort(a,b){
 
 // ---------- render ----------
 function render(j){
+  $('#verBadge').textContent = j.version ? 'v'+j.version : '';
   $('#modeBadge').textContent = j.mode==='demo' ? 'DEMO MODE (ดูตัวอย่าง)' : 'WINDOWS';
   $('#modeBadge').className = 'badge '+(j.mode==='demo'?'warn':'on');
   $('#adminBadge').textContent = 'admin เครื่อง: '+(j.admin?'มีสิทธิ์':'ไม่มีสิทธิ์');

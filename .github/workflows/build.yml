@@ -19,7 +19,7 @@ jobs:
           go-version-file: go.mod
           check-latest: true
       - name: Build Windows exe
-        run: go build -trimpath -ldflags="-s -w" -o DarkStorySessions.exe ./cmd/dss
+        run: go build -trimpath -ldflags="-s -w -X github.com/boon1232026/darkstory-newborn/internal/app.Version=$env:GITHUB_SHA.Substring(0,7)-r$env:GITHUB_RUN_NUMBER" -o DarkStorySessions.exe ./cmd/dss
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
       - name: Build installer
@@ -47,8 +47,8 @@ jobs:
       - name: Build universal Mac app + DMG installer
         run: |
           set -e
-          GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ds-arm64 ./cmd/dss
-          GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ds-amd64 ./cmd/dss
+          GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w -X github.com/boon1232026/darkstory-newborn/internal/app.Version=$(git rev-parse --short HEAD)-r$GITHUB_RUN_NUMBER" -o ds-arm64 ./cmd/dss
+          GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w -X github.com/boon1232026/darkstory-newborn/internal/app.Version=$(git rev-parse --short HEAD)-r$GITHUB_RUN_NUMBER" -o ds-amd64 ./cmd/dss
           lipo -create ds-arm64 ds-amd64 -o ds-universal
           swiftc -O mac/AppMain.swift -o ds-ui
           APP="DarkStory Sessions.app"

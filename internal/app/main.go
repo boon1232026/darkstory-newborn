@@ -50,6 +50,11 @@ var (
 
 const serverFullTTL = 20 * time.Minute
 
+// Version is stamped at build time via
+// -ldflags "-X github.com/boon1232026/darkstory-newborn/internal/app.Version=<sha>-r<run>"
+// and shown in the UI badge so it's obvious which build is running.
+var Version = "dev"
+
 type cpuSample struct {
 	at  time.Time
 	cpu float64
@@ -173,6 +178,7 @@ func status() Status {
 	copy(ev, events)
 	st := Status{
 		Mode: backend.Platform(), Admin: backend.IsAdmin(), Time: time.Now().Format("15:04:05"),
+		Version: Version,
 		Procs: lastScan, TotalCPU: lastTotalCPU, TotalMemMB: lastTotalMem,
 		Adapters: ads, Proxy: backend.ReadProxy(), Slots: sl, Events: ev,
 		ForceBindIP: backend.FindForceBindIP(), WireGuard: backend.FindWireGuard(),
