@@ -36,8 +36,8 @@ var (
 
 	// Server-side fingerprint quota: when the game server NACKs a login
 	// with DS_CLIENTLIMIT (seen in Player.log) the machine group behind it
-	// is marked full for serverFullTTL — auto-pick then skips it even if
-	// local process counting still shows room (zombie sessions).
+	// is marked full for serverFullTTL — ownMachineGroup then moves the
+	// slot to a fresh group (zombie sessions hold the old key).
 	lastLaunchMu sync.Mutex
 	lastLaunch   struct {
 		slot  string
@@ -46,23 +46,9 @@ var (
 	}
 	serverFull   = map[int]time.Time{}
 	serverFullMu sync.Mutex
-
-	// recentExits: game processes that exited within sessionLingerTTL.
-	// Their sessions may still count server-side (zombie sessions).
-	recentExits []exitRec
-	// procGroup: group each live pid belonged to on its last sample, so a
-	// corpse is counted against the group it actually ran in — not the
-	// slot's current group (which may have moved on a relaunch).
-	procGroup = map[uint32]int{}
 )
 
 const serverFullTTL = 20 * time.Minute
-const sessionLingerTTL = 15 * time.Minute
-
-type exitRec struct {
-	group int
-	at    time.Time
-}
 
 type cpuSample struct {
 	at  time.Time
@@ -142,34 +128,10 @@ func scanProcesses() ([]Proc, *float64, float64) {
 }
 
 // sampler runs every 2s to keep history + CPU deltas warm.
-// It also records process exits: a closed game leaves a lingering
-// server-side session (~minutes) that still counts toward the
-// fingerprint key's 2-window quota — pickMachineGroup counts them.
 func sampler() {
 	for {
 		procs, cpu, mem := scanProcesses()
 		mu.Lock()
-		alive := map[uint32]bool{}
-		for _, p := range procs {
-			alive[p.PID] = true
-			if c := slots[p.Slot]; c != nil {
-				procGroup[p.PID] = c.MachineGroup
-			}
-		}
-		for _, p := range lastScan {
-			if !alive[p.PID] {
-				recentExits = append(recentExits, exitRec{group: procGroup[p.PID], at: time.Now()})
-				delete(procGroup, p.PID)
-			}
-		}
-		cut := time.Now().Add(-sessionLingerTTL)
-		keep := recentExits[:0]
-		for _, e := range recentExits {
-			if e.at.After(cut) {
-				keep = append(keep, e)
-			}
-		}
-		recentExits = keep
 		lastScan, lastTotalCPU, lastTotalMem = procs, cpu, mem
 		history = append(history, sample{T: time.Now().Unix(), CPU: cpu, Mem: mem})
 		if len(history) > 180 {
@@ -362,14 +324,18 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 			logEvent("%s    proxy %s applied for %ds", req.Slot, cfg.Proxy, cfg.HoldSec)
 		}
 	}
-	// Auto machine group: if the requested group's server fingerprint quota
-	// is already full (2 running sessions), move this slot to the first
-	// group that still has room. Skipped while the slot's game is running.
+	// One window = one virtual machine: the slot owns a machine group no
+	// other slot uses, so its fingerprint key can never be sent by a
+	// second window. If the slot's own key is marked full server-side
+	// (lingering sessions), it is moved to a fresh group — with a fresh
+	// identity. Skipped while the slot's game is running.
 	if !slotRunning(req.Slot) {
-		if g := pickMachineGroup(cfg.MachineGroup); g != cfg.MachineGroup {
-			logEvent("%s    เครื่อง %d เต็ม 2 จอ -> auto ย้ายไปเครื่องเสมือน #%d", req.Slot, cfg.MachineGroup, g)
+		if g := ownMachineGroup(req.Slot, cfg); g != cfg.MachineGroup {
+			logEvent("%s    เครื่องเสมือน #%d -> #%d (1 จอ = 1 เครื่อง)", req.Slot, cfg.MachineGroup, g)
 			mu.Lock()
 			cfg.MachineGroup = g
+			cfg.MachineID = ""
+			cfg.MAC = ""
 			slots[req.Slot] = cfg
 			saveSlots(slots)
 			mu.Unlock()
@@ -380,9 +346,9 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	} else if msg != "" {
 		logEvent("%s    machine key -> %s", req.Slot, msg)
 	}
-	// Auto per-group MAC: group >0 gets a stable random MAC (one per
+	// Auto per-machine MAC: every slot gets a stable random MAC (one per
 	// virtual machine) so the game's DeviceMac fingerprint differs per
-	// group — like Wine where no real adapter exists.
+	// window — like Wine where no real adapter exists.
 	if cfg.MachineGroup > 0 {
 		cfg.MAC = autoGroupMAC(req.Slot, cfg)
 		if cfg.AdapterGUID == "" {
@@ -402,10 +368,10 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(1500 * time.Millisecond) // let the link come back up
 		}
 	}
-	// Machine identity: group >0 always gets a stable per-group fake GUID
-	// (one GUID per virtual machine, held until the game exits) so the
-	// server sees each group as a separate machine — like Wine where the
-	// real hardware ID is absent.
+	// Machine identity: every slot is its own virtual machine and always
+	// gets a stable fake GUID (held until the game exits) so the server
+	// sees each window as a separate machine — like Wine where the real
+	// hardware ID is absent.
 	fake, autoID := cfg.MachineID, false
 	if cfg.MachineGroup > 0 {
 		fake = autoGroupMachineID(req.Slot, cfg)
@@ -442,9 +408,9 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 }
 
 // autoGroupMachineID returns the stable fake MachineGuid for the slot's
-// machine group: every slot in the group shares one GUID (one virtual
-// machine), generated on first use and never colliding with another
-// group's ID. Persists the choice into the slot's config.
+// machine group: one GUID per virtual machine, generated on first use
+// and never colliding with another group's ID. Persists the choice into
+// the slot's config.
 func autoGroupMachineID(slot string, cfg *SlotConfig) string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -541,37 +507,28 @@ func slotRunning(slot string) bool {
 	return false
 }
 
-// pickMachineGroup returns the smallest machine-group number whose server
-// fingerprint quota still has room (fewer than 2 running game sessions).
-// Slots without a config and games launched outside the app count toward
-// group 0 (the real machine). The requested group wins while it has room.
-func pickMachineGroup(want int) int {
+// ownMachineGroup returns the machine-group number this slot owns alone:
+// the current one when it is >0, unused by any other slot and not marked
+// full server-side — else the smallest free positive number. Slots never
+// share a fingerprint key (1 window = 1 machine), so a DS_CLIENTLIMIT on
+// that key can only mean lingering sessions — a fresh number escapes it.
+func ownMachineGroup(slot string, cfg *SlotConfig) int {
 	mu.Lock()
 	defer mu.Unlock()
-	count := map[int]int{}
-	for _, p := range lastScan {
-		g := 0
-		if p.Slot != "" {
-			if c := slots[p.Slot]; c != nil {
-				g = c.MachineGroup
-			}
+	taken := map[int]bool{}
+	for s, c := range slots {
+		if s != slot && c != nil && c.MachineGroup > 0 {
+			taken[c.MachineGroup] = true
 		}
-		count[g]++
 	}
-	// Recently-closed games still occupy their group: the server keeps
-	// their sessions alive briefly, so count them too.
-	for _, e := range recentExits {
-		count[e.group]++
+	if cfg.MachineGroup > 0 && !taken[cfg.MachineGroup] && !groupFullServer(cfg.MachineGroup) {
+		return cfg.MachineGroup
 	}
-	if count[want] < 2 && !groupFullServer(want) {
-		return want
-	}
-	for g := 0; g < 100; g++ {
-		if count[g] < 2 && !groupFullServer(g) {
+	for g := 1; ; g++ {
+		if !taken[g] && !groupFullServer(g) {
 			return g
 		}
 	}
-	return want
 }
 
 func groupFullServer(g int) bool {
