@@ -1057,15 +1057,15 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 	// the game and hold the server session, creating zombie slots
 	exe := filepath.Join(folder, GameDir, GameExe)
 	dir := filepath.Dir(exe)
-	if _, err := os.Stat(exe); err != nil {
-		// Game exe missing: the slot folder is absent or only partially
-		// copied (cloned while the template was still extracting). Sync-
-		// clone the template to fill it, then re-resolve.
+	if !slotFolderComplete(folder) {
+		// Slot folder absent or only partially copied (cloned while the
+		// template was still extracting). Sync-clone the template to fill
+		// it, then re-resolve.
 		src := filepath.Join(GamesRoot, "DarkStory NewBorn")
 		if _, serr := os.Stat(filepath.Join(src, LauncherExe)); serr != nil {
 			return "", fmt.Errorf("missing %s - extract the game into %s first", exe, src)
 		}
-		logEvent("%s    game exe missing - copying template -> %s (wait)", slot, folder)
+		logEvent("%s    slot folder incomplete - copying template -> %s (wait)", slot, folder)
 		cmd := exec.Command("xcopy", src, folder+`\`, "/E", "/I", "/H", "/Y")
 		if out, cerr := cmd.CombinedOutput(); cerr != nil {
 			return "", fmt.Errorf("copy failed: %s", strings.TrimSpace(string(out)))
@@ -1123,6 +1123,25 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 		return "", err
 	}
 	return "Launch requested" + note, nil
+}
+
+// slotFolderComplete reports whether a slot folder looks fully cloned.
+// The exe alone isn't enough - a folder copied mid-extract can have the
+// exe but lack DarkstoryMobile_Data, which Unity reports as "Failed to
+// load mono".
+func slotFolderComplete(folder string) bool {
+	data := filepath.Join(folder, GameDir, GameExe[:len(GameExe)-4]+"_Data")
+	for _, p := range []string{
+		filepath.Join(folder, GameDir, GameExe),
+		filepath.Join(data, "Managed", "Assembly-CSharp.dll"),
+		filepath.Join(data, "MonoBleedingEdge"),
+		filepath.Join(data, "globalgamemanagers"),
+	} {
+		if _, err := os.Stat(p); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // ---------- machine identity (fingerprint) ----------
