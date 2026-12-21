@@ -510,6 +510,11 @@ func slotRunning(slot string) bool {
 func ownMachineGroup(slot string, cfg *SlotConfig) int {
 	mu.Lock()
 	defer mu.Unlock()
+	// -1 = explicit opt-out: the real machine, launched with no fakes —
+	// an escape hatch when injection itself is the problem.
+	if cfg.MachineGroup == -1 {
+		return -1
+	}
 	taken := map[int]bool{}
 	for s, c := range slots {
 		if s != slot && c != nil && c.MachineGroup > 0 {

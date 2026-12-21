@@ -19,7 +19,7 @@ jobs:
           go-version-file: go.mod
           check-latest: true
       - name: Build Windows exe
-        run: go build -trimpath -ldflags="-s -w -X github.com/boon1232026/darkstory-newborn/internal/app.Version=$env:GITHUB_SHA.Substring(0,7)-r$env:GITHUB_RUN_NUMBER" -o DarkStorySessions.exe ./cmd/dss
+        run: go build -trimpath -ldflags="-s -w -X github.com/boon1232026/darkstory-newborn/internal/app.Version=$($env:GITHUB_SHA.Substring(0,7))-r$env:GITHUB_RUN_NUMBER" -o DarkStorySessions.exe ./cmd/dss
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
       - name: Build installer
