@@ -307,7 +307,7 @@ function cardHTML(slot) {
         <select id="cfg-adapter-${slot}" style="flex:1;min-width:170px">${adOpts}</select>
         <input id="cfg-mac-${slot}" placeholder="MAC ปลอม" value="${c.mac||''}" style="width:150px">
         <button class="sm" onclick="randMAC('${slot}')">สุ่ม MAC</button>
-        <label class="cb"><input type="checkbox" id="cfg-macAtLaunch-${slot}" ${c.macAtLaunch?'checked':''}> เปลี่ยน MAC ก่อนเปิด</label>
+        <span class="hint" style="margin:0">MAC ที่เกมรายงาน (ปลอมใน process — ไม่แตะการ์ดเน็ตจริง)</span>
       </div>
       <div class="row">
         <label class="cb"><input type="checkbox" id="cfg-fakeID-${slot}" ${c.fakeID?'checked':''}> FakeID (MachineGuid ปลอม)</label>
@@ -345,7 +345,6 @@ async function saveCfg(s){
   const cfg = {
     adapter: $('#cfg-adapter-'+s).value,
     mac: $('#cfg-mac-'+s).value.trim(),
-    macAtLaunch: $('#cfg-macAtLaunch-'+s).checked,
     fakeID: $('#cfg-fakeID-'+s).checked,
     machineID: $('#cfg-machineID-'+s).value.trim(),
     proxy: $('#cfg-proxy-'+s).value.trim(),

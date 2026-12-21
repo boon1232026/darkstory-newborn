@@ -281,7 +281,7 @@ func appDir() string {
 }
 
 func defaultSlotConfig() *SlotConfig {
-	return &SlotConfig{MacAtLaunch: true, AtLaunch: true, HoldSec: 45, MachineID: newGUID()}
+	return &SlotConfig{AtLaunch: true, HoldSec: 45, MachineID: newGUID()}
 }
 
 func loadSlots() map[string]*SlotConfig {

@@ -1058,11 +1058,26 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 	exe := filepath.Join(folder, GameDir, GameExe)
 	dir := filepath.Dir(exe)
 	if _, err := os.Stat(exe); err != nil {
-		exe = filepath.Join(folder, LauncherExe)
-		dir = folder
-		if _, err := os.Stat(exe); err != nil {
-			return "", fmt.Errorf("missing %s - run 1_setup_folders.bat", exe)
+		// Game exe missing: the slot folder is absent or only partially
+		// copied (cloned while the template was still extracting). Sync-
+		// clone the template to fill it, then re-resolve.
+		src := filepath.Join(GamesRoot, "DarkStory NewBorn")
+		if _, serr := os.Stat(filepath.Join(src, LauncherExe)); serr != nil {
+			return "", fmt.Errorf("missing %s - extract the game into %s first", exe, src)
 		}
+		logEvent("%s    game exe missing - copying template -> %s (wait)", slot, folder)
+		cmd := exec.Command("xcopy", src, folder+`\`, "/E", "/I", "/H", "/Y")
+		if out, cerr := cmd.CombinedOutput(); cerr != nil {
+			return "", fmt.Errorf("copy failed: %s", strings.TrimSpace(string(out)))
+		}
+		if _, serr := os.Stat(exe); serr != nil {
+			exe = filepath.Join(folder, LauncherExe)
+			dir = folder
+			if _, serr := os.Stat(exe); serr != nil {
+				return "", fmt.Errorf("copied %s but game exe still missing", folder)
+			}
+		}
+		logEvent("%s    folder copied - launching", slot)
 	}
 	// Per-process fake machine identity (Doorstop + DSFakes): every window
 	// in a virtual-machine group reads its own hwid/MAC/key in-process —

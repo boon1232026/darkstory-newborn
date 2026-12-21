@@ -348,24 +348,14 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	// Auto per-machine MAC: every slot gets a stable random MAC (one per
 	// virtual machine) so the game's DeviceMac fingerprint differs per
-	// window — like Wine where no real adapter exists.
+	// window — like Wine where no real adapter exists. The real adapter
+	// is never touched: the MAC the game sends is faked in-process
+	// (DSFakes DeviceId.Mac + -darkMac), and bouncing the NIC could leave
+	// it disabled and kill the machine's network.
 	if cfg.MachineGroup > 0 {
 		cfg.MAC = autoGroupMAC(req.Slot, cfg)
 		if cfg.AdapterGUID == "" {
 			cfg.AdapterGUID = defaultAdapterGUID()
-		}
-		cfg.MacAtLaunch = true
-	}
-	if cfg.MacAtLaunch && cfg.MAC != "" && cfg.AdapterGUID != "" {
-		if !backend.IsAdmin() {
-			logEvent("%s    mac-at-launch skipped: admin required", req.Slot)
-		} else if m, err := normalizeMAC(cfg.MAC); err != nil {
-			logEvent("%s    mac invalid: %s", req.Slot, err)
-		} else if err := backend.SetAdapterMAC(cfg.AdapterGUID, m); err != nil {
-			logEvent("%s    mac apply failed: %s", req.Slot, err)
-		} else {
-			logEvent("%s    MAC %s applied to adapter (เครื่องเสมือน #%d)", req.Slot, m, cfg.MachineGroup)
-			time.Sleep(1500 * time.Millisecond) // let the link come back up
 		}
 	}
 	// Machine identity: every slot is its own virtual machine and always
@@ -472,9 +462,8 @@ func autoGroupMAC(slot string, cfg *SlotConfig) string {
 	for mine == "" || used[strings.ToUpper(mine)] {
 		mine = randomMAC()
 	}
-	if cfg.MAC != mine || !cfg.MacAtLaunch {
+	if cfg.MAC != mine {
 		cfg.MAC = mine
-		cfg.MacAtLaunch = true
 		slots[slot] = cfg
 		saveSlots(slots)
 	}
