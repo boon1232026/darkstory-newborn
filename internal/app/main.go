@@ -336,7 +336,17 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	// server-side (lingering sessions), the slot mints a fresh identity:
 	// new key + new GUID + new MAC. Skipped while the game is running.
 	spoof := !cfg.NoFake
-	if spoof && !slotRunning(req.Slot) && (cfg.KeyID == 0 || keyFullServer(cfg.KeyID)) {
+	// A key is unusable when unassigned, marked full server-side, or
+	// already owned by another slot (migrated configs can carry a clash).
+	keyTaken := false
+	mu.Lock()
+	for s, c := range slots {
+		if s != req.Slot && c != nil && cfg.KeyID > 0 && c.KeyID == cfg.KeyID {
+			keyTaken = true
+		}
+	}
+	mu.Unlock()
+	if spoof && !slotRunning(req.Slot) && (cfg.KeyID == 0 || keyTaken || keyFullServer(cfg.KeyID)) {
 		old := cfg.KeyID
 		mu.Lock()
 		cfg.KeyID = allocKeyID()
@@ -345,9 +355,12 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 		slots[req.Slot] = cfg
 		saveSlots(slots)
 		mu.Unlock()
-		if old > 0 {
+		switch {
+		case keyTaken:
+			logEvent("%s    key #%d ชนกับจออื่น -> identity ใหม่ key #%d", req.Slot, old, cfg.KeyID)
+		case old > 0:
 			logEvent("%s    key #%d เต็มฝั่ง server -> identity ใหม่ key #%d", req.Slot, old, cfg.KeyID)
-		} else {
+		default:
 			logEvent("%s    key #%d — เครื่องของจอนี้ ไม่ซ้ำกับจอไหน", req.Slot, cfg.KeyID)
 		}
 	}
