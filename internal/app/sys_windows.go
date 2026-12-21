@@ -1083,7 +1083,6 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 	// in a virtual-machine group reads its own hwid/MAC/key in-process —
 	// no shared registry or real-adapter changes, same as running on Wine.
 	var env []string
-	var args []string
 	if cfg.MachineGroup > 0 {
 		if err := deployFakes(folder); err != nil {
 			logEvent("%s    fakes deploy failed: %s", slot, err)
@@ -1096,11 +1095,6 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 				// none - noid clients got capped at 2 per IP (reason 2)
 				"DS_NOID=0",
 			)
-			// the game accepts -darkMac to override the LOGIN_SYN mac -
-			// set it per group too so every login field differs
-			if m, err := normalizeMAC(cfg.MAC); err == nil {
-				args = append(args, "-darkMac", strings.ReplaceAll(m, ":", "-"))
-			}
 		}
 	} else {
 		removeFakes(folder)
@@ -1114,8 +1108,7 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 		if fbi == "" {
 			return "", fmt.Errorf("ForceBindIP64.exe not found - place it next to this tool or on PATH")
 		}
-		fbiArgs := append([]string{ip, exe}, args...)
-		cmd := exec.Command(fbi, fbiArgs...)
+		cmd := exec.Command(fbi, ip, exe)
 		cmd.Dir = dir
 		cmd.Env = env
 		if err := cmd.Start(); err != nil {
@@ -1123,7 +1116,7 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 		}
 		return "Launch requested via ForceBindIP " + ip + note, nil
 	}
-	cmd := exec.Command(exe, args...)
+	cmd := exec.Command(exe)
 	cmd.Dir = dir
 	cmd.Env = env
 	if err := cmd.Start(); err != nil {
