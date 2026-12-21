@@ -722,6 +722,37 @@ func handleStop(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, fmt.Sprintf("terminated %d process(es)", len(targets)))
 }
 
+// handleNewIdentity burns the slot's fingerprint key and mints a fresh
+// identity (new key index + GUID + MAC on next open). For windows the
+// server kicked but the kick wasn't auto-attributed — e.g. the game
+// stays open showing the "over 2 windows" dialog instead of dying.
+func handleNewIdentity(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Slot string `json:"slot"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Slot == "" {
+		apiFail(w, "bad request")
+		return
+	}
+	mu.Lock()
+	cfg := slots[req.Slot]
+	if cfg == nil {
+		mu.Unlock()
+		apiFail(w, "unknown slot")
+		return
+	}
+	old := cfg.KeyID
+	cfg.KeyID = allocKeyID()
+	cfg.MachineID = ""
+	cfg.MAC = ""
+	slots[req.Slot] = cfg
+	saveSlots(slots)
+	mu.Unlock()
+	markKeyFull(old)
+	logEvent("%s    เบิร์น key #%d -> identity ใหม่ key #%d (GUID/MAC ใหม่ตอนเปิด)", req.Slot, old, cfg.KeyID)
+	apiOK(w, "new identity")
+}
+
 func handleSlot(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Slot string     `json:"slot"`
@@ -1171,6 +1202,7 @@ func Run() {
 	mux.HandleFunc("/api/open", handleOpen)
 	mux.HandleFunc("/api/stop", handleStop)
 	mux.HandleFunc("/api/slot", handleSlot)
+	mux.HandleFunc("/api/newid", handleNewIdentity)
 	mux.HandleFunc("/api/mac", handleMAC)
 	mux.HandleFunc("/api/adapter", handleAdapter)
 	mux.HandleFunc("/api/tunnel", handleTunnel)

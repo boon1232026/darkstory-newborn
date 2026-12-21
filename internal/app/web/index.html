@@ -300,6 +300,7 @@ function cardHTML(slot) {
       <span class="actions">
         <button class="primary" onclick="openSlot('${slot}')">เปิด / โฟกัสเกม</button>
         <button class="danger" onclick="post('/api/stop',{slot:'${slot}'})">ปิดเกม</button>
+        <button class="sm" onclick="post('/api/newid',{slot:'${slot}'})" title="จอนี้โดน server เตะ? ออก fingerprint ใหม่ (key+GUID+MAC) แล้วเปิดใหม่">ตัวตนใหม่</button>
         <button class="sm" onclick="toggleCfg('${slot}')">⚙ ตั้งค่า</button>
       </span></h2>
 
