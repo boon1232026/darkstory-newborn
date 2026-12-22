@@ -103,6 +103,7 @@ type SlotConfig struct {
 	FakeID        bool   `json:"fakeID"`                 // apply MachineID at launch
 	KeyID         int    `json:"keyID"`                  // this slot's fingerprint key index — allocated once, never reused (the server remembers keys)
 	NoFake        bool   `json:"noFake"`                 // launch as the real machine — no fingerprint spoofing
+	ShareWith     string `json:"shareWith,omitempty"`    // launch as a second window of this slot's machine — same key+GUID+MAC ("" = own machine)
 	Server        string `json:"server"`                 // preferred game server addr (-darkServer) — "" = auto
 	MachineGroup  int    `json:"machineGroup,omitempty"` // legacy field — migrated into KeyID on load
 }

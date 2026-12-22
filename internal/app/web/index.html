@@ -334,7 +334,11 @@ function cardHTML(slot) {
         <span class="hint" style="margin:0">server ที่จอนี้ควรเข้า — เกมมี 3 server (ป้ายเตือนอย่างเดียว: เลือก server ในหน้า login ของเกมเอง)</span>
       </div>
       <div class="row">
-        <span class="hint" style="margin:0">key <b>#${c.keyID||'—'}</b> — identity ของจอนี้ ระบบออกให้เอง ไม่ซ้ำกับจอไหนเลย (server เตะ key ระบบออกใบใหม่ให้อัตโนมัติ)</span>
+        <input id="cfg-share-${slot}" placeholder="แชร์เครื่องกับจอ เช่น DS1 (ว่าง = เครื่องของตัวเอง)" value="${c.shareWith||''}" style="width:280px">
+        <span class="hint" style="margin:0">เปิดเป็น "จอที่ 2" ของจอต้นแบบ — key+GUID+MAC เหมือนกันเป๊ะ → server เห็น 1 เครื่อง 2 จอ (ถูกกฎ 2 จอ/เครื่อง) — ตั้งแชร์ได้สูงสุดจอละ 1 เครื่อง</span>
+      </div>
+      <div class="row">
+        <span class="hint" style="margin:0">key <b>#${c.keyID||'—'}</b>${c.shareWith?` · ตอนเปิดจะใช้เครื่องของ <b>${c.shareWith}</b>`:''} — identity ของจอนี้ ระบบออกให้เอง ไม่ซ้ำกับจอไหนเลย (server เตะ key ระบบออกใบใหม่ให้อัตโนมัติ)</span>
         <label class="cb"><input type="checkbox" id="cfg-nofake-${slot}" ${c.noFake?'checked':''}> เครื่องจริง (ไม่ปลอม)</label>
         <button class="primary sm" onclick="saveCfg('${slot}')">บันทึก</button>
       </div>
@@ -366,6 +370,7 @@ async function saveCfg(s){
     noFake: $('#cfg-nofake-'+s).checked,
     bind: (slots[s]&&slots[s].bind)||false,
     server: $('#cfg-server-'+s).value.trim(),
+    shareWith: $('#cfg-share-'+s).value.trim(),
   };
   post('/api/slot',{slot:s,cfg}, $('#msg-'+s));
 }

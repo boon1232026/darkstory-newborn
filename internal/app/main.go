@@ -159,9 +159,12 @@ func sampler() {
 		var kicked []string
 		for s, was := range prevRunning {
 			if was && !running[s] && recentKick {
-				if c := slots[s]; c != nil && c.KeyID > 0 {
-					markKeyFull(c.KeyID)
-					kicked = append(kicked, fmt.Sprintf("%s(%d)", s, c.KeyID))
+				if c := slots[s]; c != nil {
+					k := effectiveKeyID(c)
+					if k > 0 {
+						markKeyFull(k)
+						kicked = append(kicked, fmt.Sprintf("%s(%d)", s, k))
+					}
 				}
 			}
 		}
@@ -357,42 +360,89 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 			logEvent("%s    proxy %s applied for %ds", req.Slot, cfg.Proxy, cfg.HoldSec)
 		}
 	}
+	// Machine sharing: ShareWith makes this window launch as a SECOND
+	// window of another slot's machine — the same fingerprint key, GUID
+	// and MAC, and the slot's dll is re-patched to that key's prefix.
+	// The server counts one machine with two windows, not a new machine.
+	own := cfg
+	eff := own
+	shared := ""
+	if !own.NoFake && own.ShareWith != "" {
+		mu.Lock()
+		src := slots[own.ShareWith]
+		// follow chains to the root machine (A shares B which shares C)
+		for i := 0; i < 8 && src != nil && src.ShareWith != ""; i++ {
+			next := slots[src.ShareWith]
+			if next == nil || next == own {
+				break
+			}
+			src = next
+		}
+		if src != nil && src != own && !src.NoFake {
+			if src.KeyID == 0 {
+				src.KeyID = allocKeyID()
+				src.MachineID = ""
+				src.MAC = ""
+			}
+			if src.MachineID == "" {
+				src.MachineID = newGUID()
+				src.FakeID = true
+				src.HoldUntilExit = true
+			}
+			if src.MAC == "" {
+				src.MAC = randomMAC()
+			}
+			saveSlots(slots)
+			c := *own
+			c.KeyID, c.MachineID, c.MAC = src.KeyID, src.MachineID, src.MAC
+			c.FakeID, c.HoldUntilExit = true, true
+			eff = &c
+			shared = own.ShareWith
+		} else {
+			logEvent("%s    แชร์เครื่องกับ %s ไม่ได้ — ใช้เครื่องของตัวเองแทน", req.Slot, own.ShareWith)
+		}
+		mu.Unlock()
+	}
 	// One window = one machine: the slot owns a fingerprint key index no
 	// other slot ever gets — key numbers are burned permanently because
 	// the server remembers them. If the slot's own key is marked full
 	// server-side (lingering sessions), the slot mints a fresh identity:
-	// new key + new GUID + new MAC. Skipped while the game is running.
-	spoof := !cfg.NoFake
+	// new key + new GUID + new MAC. Skipped while the game is running,
+	// and skipped entirely while sharing another slot's machine.
+	spoof := !eff.NoFake
 	// A key is unusable when unassigned, marked full server-side, or
 	// already owned by another slot (migrated configs can carry a clash).
 	keyTaken := false
-	mu.Lock()
-	for s, c := range slots {
-		if s != req.Slot && c != nil && cfg.KeyID > 0 && c.KeyID == cfg.KeyID {
-			keyTaken = true
-		}
-	}
-	mu.Unlock()
-	if spoof && !slotRunning(req.Slot) && (cfg.KeyID == 0 || keyTaken || keyFullServer(cfg.KeyID)) {
-		old := cfg.KeyID
+	if shared == "" {
 		mu.Lock()
-		cfg.KeyID = allocKeyID()
-		cfg.MachineID = ""
-		cfg.MAC = ""
-		slots[req.Slot] = cfg
+		for s, c := range slots {
+			if s != req.Slot && c != nil && own.KeyID > 0 && c.KeyID == own.KeyID {
+				keyTaken = true
+			}
+		}
+		mu.Unlock()
+	}
+	if spoof && shared == "" && !slotRunning(req.Slot) && (own.KeyID == 0 || keyTaken || keyFullServer(own.KeyID)) {
+		old := own.KeyID
+		mu.Lock()
+		own.KeyID = allocKeyID()
+		own.MachineID = ""
+		own.MAC = ""
+		slots[req.Slot] = own
 		saveSlots(slots)
 		mu.Unlock()
+		eff = own
 		switch {
 		case keyTaken:
-			logEvent("%s    key #%d ชนกับจออื่น -> identity ใหม่ key #%d", req.Slot, old, cfg.KeyID)
+			logEvent("%s    key #%d ชนกับจออื่น -> identity ใหม่ key #%d", req.Slot, old, own.KeyID)
 		case old > 0:
-			logEvent("%s    key #%d เต็มฝั่ง server -> identity ใหม่ key #%d", req.Slot, old, cfg.KeyID)
+			logEvent("%s    key #%d เต็มฝั่ง server -> identity ใหม่ key #%d", req.Slot, old, own.KeyID)
 		default:
-			logEvent("%s    key #%d — เครื่องของจอนี้ ไม่ซ้ำกับจอไหน", req.Slot, cfg.KeyID)
+			logEvent("%s    key #%d — เครื่องของจอนี้ ไม่ซ้ำกับจอไหน", req.Slot, own.KeyID)
 		}
 	}
-	keyID := cfg.KeyID
-	if cfg.NoFake {
+	keyID := eff.KeyID
+	if eff.NoFake {
 		keyID = 0 // restore the stock prefix on a previously patched folder
 	}
 	if msg, err := ensureMachineKey(req.Slot, keyID); err != nil {
@@ -400,24 +450,32 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	} else if msg != "" {
 		logEvent("%s    machine key -> %s", req.Slot, msg)
 	}
+	if shared != "" {
+		logEvent("%s    แชร์เครื่องกับ %s — key #%d GUID/MAC เดียวกัน (นับเป็นจอที่ 2 ของเครื่องนั้น)", req.Slot, shared, keyID)
+	}
 	// Auto per-slot MAC: a stable random MAC the game reports (faked
 	// in-process — the real adapter is never touched), unique across
 	// slots, remembered in the slot's config.
 	if spoof {
-		cfg.MAC = ensureFakeMAC(req.Slot, cfg)
-		if cfg.AdapterGUID == "" {
-			cfg.AdapterGUID = defaultAdapterGUID()
+		if shared == "" {
+			eff.MAC = ensureFakeMAC(req.Slot, own)
 		}
+		if own.AdapterGUID == "" {
+			own.AdapterGUID = defaultAdapterGUID()
+		}
+		eff.AdapterGUID = own.AdapterGUID
 	}
 	// Machine identity: every slot owns a stable fake GUID (held until
 	// the game exits) so the server sees each window as a separate
 	// machine — like Wine where the real hardware ID is absent.
-	fake, autoID := cfg.MachineID, false
+	fake, autoID := eff.MachineID, false
 	if spoof {
-		fake = ensureFakeID(req.Slot, cfg)
 		autoID = true
+		if shared == "" {
+			fake = ensureFakeID(req.Slot, own)
+		}
 	}
-	if fake != "" && (cfg.FakeID || autoID) {
+	if fake != "" && (eff.FakeID || autoID) {
 		if !backend.IsAdmin() {
 			logEvent("%s    machine-id skipped: admin required", req.Slot)
 		} else {
@@ -433,9 +491,9 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	if proxySnap != nil || idSnap != nil {
 		go watchLaunchRestore(req.Slot, proxySnap, appliedProxy, idSnap,
-			appliedID, cfg.HoldSec, cfg.HoldUntilExit || autoID)
+			appliedID, eff.HoldSec, eff.HoldUntilExit || autoID)
 	}
-	msg, err := backend.OpenGame(req.Slot, *cfg)
+	msg, err := backend.OpenGame(req.Slot, *eff)
 	if err != nil {
 		apiFail(w, err.Error())
 		return
@@ -554,6 +612,34 @@ func allocKeyID() int {
 		_ = os.WriteFile(keyStateFile, data, 0644)
 	}
 	return id
+}
+
+// effectiveKeyID is the fingerprint key the slot actually reports — the
+// shared slot's key when the slot launches as a second window of it.
+// Caller must hold mu.
+func effectiveKeyID(c *SlotConfig) int {
+	if c.ShareWith != "" {
+		if src := slots[c.ShareWith]; src != nil && src.KeyID > 0 {
+			return src.KeyID
+		}
+	}
+	return c.KeyID
+}
+
+// normShareWith accepts "DS3", "ds3" or "3" and returns the canonical slot
+// name; "" when empty, malformed, or the slot itself.
+func normShareWith(s, self string) string {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	if s == "" {
+		return ""
+	}
+	if !strings.HasPrefix(s, "DS") {
+		s = "DS" + s
+	}
+	if !slotNameRe.MatchString(s) || s == self {
+		return ""
+	}
+	return s
 }
 
 func keyFullServer(keyID int) bool {
@@ -745,6 +831,7 @@ func handleNewIdentity(w http.ResponseWriter, r *http.Request) {
 	cfg.KeyID = allocKeyID()
 	cfg.MachineID = ""
 	cfg.MAC = ""
+	cfg.ShareWith = "" // a fresh identity means an own machine again
 	slots[req.Slot] = cfg
 	saveSlots(slots)
 	mu.Unlock()
@@ -769,6 +856,7 @@ func handleSlot(w http.ResponseWriter, r *http.Request) {
 	// KeyID is server-managed (allocated once, never reused) — a settings
 	// form posting a stale or empty value must not overwrite it.
 	req.Cfg.KeyID = slots[req.Slot].KeyID
+	req.Cfg.ShareWith = normShareWith(req.Cfg.ShareWith, req.Slot)
 	slots[req.Slot] = &req.Cfg
 	mu.Unlock()
 	saveSlots(slots)
