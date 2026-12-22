@@ -1161,7 +1161,7 @@ func slotFolderComplete(folder string) bool {
 	for _, p := range []string{
 		filepath.Join(folder, GameDir, GameExe),
 		filepath.Join(data, "Managed", "Assembly-CSharp.dll"),
-		filepath.Join(data, "MonoBleedingEdge"),
+		filepath.Join(folder, GameDir, "MonoBleedingEdge"),
 		filepath.Join(data, "globalgamemanagers"),
 	} {
 		if _, err := os.Stat(p); err != nil {
