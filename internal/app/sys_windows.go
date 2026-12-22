@@ -1120,11 +1120,10 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 	} else {
 		removeFakes(folder)
 	}
+	// NOTE: -darkServer is a dev-only flag — a PUBLIC build quits on sight
+	// ("test flag -darkServer refused (no developer key): quitting"), so the
+	// per-slot server choice can't go through a launch arg.
 	var args []string
-	if srv := strings.TrimSpace(cfg.Server); srv != "" {
-		args = append(args, "-darkServer", srv)
-		note += " (server " + srv + ")"
-	}
 	if cfg.Bind && cfg.AdapterGUID != "" {
 		ip := w.AdapterIPv4(cfg.AdapterGUID)
 		if ip == "" {
