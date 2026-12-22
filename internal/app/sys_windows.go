@@ -1120,6 +1120,11 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 	} else {
 		removeFakes(folder)
 	}
+	var args []string
+	if srv := strings.TrimSpace(cfg.Server); srv != "" {
+		args = append(args, "-darkServer", srv)
+		note += " (server " + srv + ")"
+	}
 	if cfg.Bind && cfg.AdapterGUID != "" {
 		ip := w.AdapterIPv4(cfg.AdapterGUID)
 		if ip == "" {
@@ -1129,7 +1134,8 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 		if fbi == "" {
 			return "", fmt.Errorf("ForceBindIP64.exe not found - place it next to this tool or on PATH")
 		}
-		cmd := exec.Command(fbi, ip, exe)
+		fbargs := append([]string{ip, exe}, args...)
+		cmd := exec.Command(fbi, fbargs...)
 		cmd.Dir = dir
 		cmd.Env = env
 		if err := cmd.Start(); err != nil {
@@ -1137,7 +1143,7 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 		}
 		return "Launch requested via ForceBindIP " + ip + note, nil
 	}
-	cmd := exec.Command(exe)
+	cmd := exec.Command(exe, args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	if err := cmd.Start(); err != nil {

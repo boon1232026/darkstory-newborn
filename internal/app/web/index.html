@@ -150,6 +150,13 @@ canvas#chart { width:100%; height:150px; background:var(--panel); border:1px sol
 </head>
 <body>
 
+<datalist id="ds-servers">
+  <option value="45.144.165.133"></option>
+  <option value="45.150.130.221"></option>
+  <option value="game.ds-newborn.com"></option>
+  <option value="168.222.20.198"></option>
+</datalist>
+
 <div class="bar">
   <h1>DARKSTORY&nbsp;&nbsp;/&nbsp;&nbsp;SESSIONS</h1>
   <span class="badge" id="verBadge" title="build version"></span>
@@ -323,6 +330,10 @@ function cardHTML(slot) {
         <label class="cb"><input type="checkbox" id="cfg-holdUntilExit-${slot}" ${c.holdUntilExit?'checked':''}> ค้างจนเกมปิด</label>
       </div>
       <div class="row">
+        <input id="cfg-server-${slot}" list="ds-servers" placeholder="server เกม (ว่าง = อัตโนมัติ)" value="${c.server||''}" style="flex:1;min-width:170px">
+        <span class="hint" style="margin:0">กระจายจอไป server อื่น — เกมมี 3 server (ลิมิตนับแยกแต่ละตัว)</span>
+      </div>
+      <div class="row">
         <span class="hint" style="margin:0">key <b>#${c.keyID||'—'}</b> — identity ของจอนี้ ระบบออกให้เอง ไม่ซ้ำกับจอไหนเลย (server เตะ key ระบบออกใบใหม่ให้อัตโนมัติ)</span>
         <label class="cb"><input type="checkbox" id="cfg-nofake-${slot}" ${c.noFake?'checked':''}> เครื่องจริง (ไม่ปลอม)</label>
         <button class="primary sm" onclick="saveCfg('${slot}')">บันทึก</button>
@@ -354,6 +365,7 @@ async function saveCfg(s){
     keyID: (slots[s]&&slots[s].keyID)||0,
     noFake: $('#cfg-nofake-'+s).checked,
     bind: (slots[s]&&slots[s].bind)||false,
+    server: $('#cfg-server-'+s).value.trim(),
   };
   post('/api/slot',{slot:s,cfg}, $('#msg-'+s));
 }

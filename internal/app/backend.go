@@ -99,10 +99,11 @@ type SlotConfig struct {
 	HoldSec       int    `json:"hold"`
 	HoldUntilExit bool   `json:"holdUntilExit"` // keep proxy/machine-id until the game exits
 	Bind          bool   `json:"bind"`
-	MachineID     string `json:"machineID"` // fake machine GUID for this slot
-	FakeID        bool   `json:"fakeID"`    // apply MachineID at launch
-	KeyID         int    `json:"keyID"`     // this slot's fingerprint key index — allocated once, never reused (the server remembers keys)
-	NoFake        bool   `json:"noFake"`    // launch as the real machine — no fingerprint spoofing
+	MachineID     string `json:"machineID"`              // fake machine GUID for this slot
+	FakeID        bool   `json:"fakeID"`                 // apply MachineID at launch
+	KeyID         int    `json:"keyID"`                  // this slot's fingerprint key index — allocated once, never reused (the server remembers keys)
+	NoFake        bool   `json:"noFake"`                 // launch as the real machine — no fingerprint spoofing
+	Server        string `json:"server"`                 // preferred game server addr (-darkServer) — "" = auto
 	MachineGroup  int    `json:"machineGroup,omitempty"` // legacy field — migrated into KeyID on load
 }
 
