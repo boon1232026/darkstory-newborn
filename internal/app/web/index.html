@@ -300,8 +300,13 @@ function toast(m){ const d=$('#events'); const e=document.createElement('div');
 // ---------- การ์ดแต่ละจอ ----------
 function cardHTML(slot) {
   const c = slots[slot]||{};
+  const sharing = !!c.shareWith;
+  const dis = sharing?'disabled':'';
   const adOpts = `<option value="">— เลือกการ์ดเน็ต —</option>` +
     (adapters||[]).map(a=>`<option value="${a.guid}" ${c.adapter===a.guid?'selected':''}>${a.name} · ${a.mac||''}</option>`).join('');
+  const shareOpts = `<option value="">— เครื่องของตัวเอง —</option>` +
+    Object.keys(slots).filter(s=>s!==slot).sort(slotSort).map(s=>
+      `<option value="${s}" ${c.shareWith===s?'selected':''}>${s}</option>`).join('');
   return `<div class="card" id="card-${slot}">
     <h2>${slot} <span class="state" id="st-${slot}"></span>
       <span class="actions">
@@ -313,15 +318,21 @@ function cardHTML(slot) {
 
     <div class="cfgbox" id="cfg-${slot}" style="display:none">
       <div class="row">
-        <select id="cfg-adapter-${slot}" style="flex:1;min-width:170px">${adOpts}</select>
-        <input id="cfg-mac-${slot}" placeholder="MAC ปลอม" value="${c.mac||''}" style="width:150px">
-        <button class="sm" onclick="randMAC('${slot}')">สุ่ม MAC</button>
-        <span class="hint" style="margin:0">MAC ที่เกมรายงาน (ปลอมใน process — ไม่แตะการ์ดเน็ตจริง)</span>
+        <label class="cb" style="min-width:120px">แชร์เครื่องกับ</label>
+        <select id="cfg-share-${slot}" onchange="saveCfg('${slot}')" style="width:200px">${shareOpts}</select>
+        ${sharing?`<span class="hint" style="margin:0">เปิดเป็น "จอที่ 2" ของ <b>${c.shareWith}</b> — key+GUID+MAC เหมือนกันเป๊ะ ตั้งค่าอัตโนมัติทั้งหมด (ถูกกฎ 2 จอ/เครื่อง)</span>`
+          :`<span class="hint" style="margin:0">เลือกแล้วบันทึกอัตโนมัติ — จอนี้จะกลายเป็น "จอที่ 2" ของเครื่องที่เลือก (สูงสุด 2 จอ/เครื่อง)</span>`}
       </div>
       <div class="row">
-        <label class="cb"><input type="checkbox" id="cfg-fakeID-${slot}" ${c.fakeID?'checked':''}> FakeID (MachineGuid ปลอม)</label>
-        <input id="cfg-machineID-${slot}" value="${c.machineID||''}" style="flex:1;min-width:230px">
-        <button class="sm" onclick="randGUID('${slot}')">สุ่ม ID</button>
+        <select id="cfg-adapter-${slot}" ${dis} style="flex:1;min-width:170px">${adOpts}</select>
+        <input id="cfg-mac-${slot}" ${dis} placeholder="MAC ปลอม" value="${c.mac||''}" style="width:150px">
+        <button class="sm" onclick="randMAC('${slot}')" ${dis}>สุ่ม MAC</button>
+        <span class="hint" style="margin:0">MAC ที่เกมรายงาน (ปลอมใน process — ไม่แตะการ์ดเน็ตจริง)${sharing?' · แชร์เครื่องอยู่ — ใช้ของ '+c.shareWith+' อัตโนมัติ':''}</span>
+      </div>
+      <div class="row">
+        <label class="cb"><input type="checkbox" id="cfg-fakeID-${slot}" ${c.fakeID?'checked':''} ${dis}> FakeID (MachineGuid ปลอม)</label>
+        <input id="cfg-machineID-${slot}" ${dis} value="${c.machineID||''}" style="flex:1;min-width:230px">
+        <button class="sm" onclick="randGUID('${slot}')" ${dis}>สุ่ม ID</button>
       </div>
       <div class="row">
         <input id="cfg-proxy-${slot}" placeholder="proxy host:port (ไม่บังคับ)" value="${c.proxy||''}" style="flex:1;min-width:170px">
@@ -334,11 +345,7 @@ function cardHTML(slot) {
         <span class="hint" style="margin:0">server ที่จอนี้ควรเข้า — เกมมี 3 server (ป้ายเตือนอย่างเดียว: เลือก server ในหน้า login ของเกมเอง)</span>
       </div>
       <div class="row">
-        <input id="cfg-share-${slot}" placeholder="แชร์เครื่องกับจอ เช่น DS1 (ว่าง = เครื่องของตัวเอง)" value="${c.shareWith||''}" style="width:280px">
-        <span class="hint" style="margin:0">เปิดเป็น "จอที่ 2" ของจอต้นแบบ — key+GUID+MAC เหมือนกันเป๊ะ → server เห็น 1 เครื่อง 2 จอ (ถูกกฎ 2 จอ/เครื่อง) — ตั้งแชร์ได้สูงสุดจอละ 1 เครื่อง</span>
-      </div>
-      <div class="row">
-        <span class="hint" style="margin:0">key <b>#${c.keyID||'—'}</b>${c.shareWith?` · ตอนเปิดจะใช้เครื่องของ <b>${c.shareWith}</b>`:''} — identity ของจอนี้ ระบบออกให้เอง ไม่ซ้ำกับจอไหนเลย (server เตะ key ระบบออกใบใหม่ให้อัตโนมัติ)</span>
+        <span class="hint" style="margin:0">key <b>#${c.keyID||'—'}</b>${c.shareWith?` · ตอนเปิดจะใช้เครื่องของ <b>${c.shareWith}</b> แทน`:''} — identity ของจอนี้ ระบบออกให้เอง ไม่ซ้ำกับจอไหนเลย (server เตะ key ระบบออกใบใหม่ให้อัตโนมัติ)</span>
         <label class="cb"><input type="checkbox" id="cfg-nofake-${slot}" ${c.noFake?'checked':''}> เครื่องจริง (ไม่ปลอม)</label>
         <button class="primary sm" onclick="saveCfg('${slot}')">บันทึก</button>
       </div>
