@@ -1103,19 +1103,38 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 	// Per-process fake machine identity (Doorstop + DSFakes): every window
 	// in a virtual-machine group reads its own hwid/MAC/key in-process —
 	// no shared registry or real-adapter changes, same as running on Wine.
+	spoof := !cfg.NoFake && cfg.KeyID > 0
+	// Per-window egress: DS_SOCKS routes this window's connections through
+	// a loopback relay that forwards via the slot's upstream proxy — each
+	// window can exit on a different public IP.
+	socksPort := 0
+	if cfg.AtLaunch && cfg.Proxy != "" {
+		p, perr := ensureRelay(slot, cfg.Proxy)
+		if perr != nil {
+			return "", fmt.Errorf("proxy: %s", perr)
+		}
+		socksPort = p
+	}
 	var env []string
-	if !cfg.NoFake && cfg.KeyID > 0 {
+	if spoof || socksPort > 0 {
 		if err := deployFakes(folder); err != nil {
 			logEvent("%s    fakes deploy failed: %s", slot, err)
 		} else {
-			env = append(os.Environ(),
-				"DS_HWID="+cfg.MachineID,
-				"DS_MAC="+cfg.MAC,
-				"DS_KEY="+keyPrefixFor(cfg.KeyID)+cfg.MachineID,
-				// NOID off: each group sends its own fake hwid instead of
-				// none - noid clients got capped at 2 per IP (reason 2)
-				"DS_NOID=0",
-			)
+			env = append(os.Environ())
+			if spoof {
+				env = append(env,
+					"DS_HWID="+cfg.MachineID,
+					"DS_MAC="+cfg.MAC,
+					"DS_KEY="+keyPrefixFor(cfg.KeyID)+cfg.MachineID,
+					// NOID off: each group sends its own fake hwid instead of
+					// none - noid clients got capped at 2 per IP (reason 2)
+					"DS_NOID=0",
+				)
+			}
+			if socksPort > 0 {
+				env = append(env, "DS_SOCKS=127.0.0.1:"+strconv.Itoa(socksPort))
+				logEvent("%s    proxy tunnel 127.0.0.1:%d -> %s", slot, socksPort, cfg.Proxy)
+			}
 		}
 	} else {
 		removeFakes(folder)

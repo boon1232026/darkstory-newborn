@@ -350,16 +350,8 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 	var proxySnap *ProxyState
 	var idSnap *IdentitySnapshot
 	appliedProxy, appliedID := "", ""
-	if cfg.AtLaunch && cfg.Proxy != "" {
-		b := backend.ReadProxy()
-		if err := backend.ApplyProxy(cfg.Proxy); err != nil {
-			logEvent("%s    proxy apply failed: %s", req.Slot, err)
-		} else {
-			proxySnap = &b
-			appliedProxy = cfg.Proxy
-			logEvent("%s    proxy %s applied for %ds", req.Slot, cfg.Proxy, cfg.HoldSec)
-		}
-	}
+	// Slot proxying is per-process now (DS_SOCKS + loopback relay inside
+	// OpenGame) — the machine-wide Windows proxy is never touched here.
 	// Machine sharing: ShareWith makes this window launch as a SECOND
 	// window of another slot's machine — the same fingerprint key, GUID
 	// and MAC, and the slot's dll is re-patched to that key's prefix.
@@ -1145,6 +1137,22 @@ func handleProxy(w http.ResponseWriter, r *http.Request) {
 	apiOK(w, "proxy applied: "+req.Server)
 }
 
+func handleCheckIP(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Slot string `json:"slot"`
+	}
+	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Slot == "" {
+		apiFail(w, "bad request")
+		return
+	}
+	ip, via, err := checkPublicIP(req.Slot)
+	if err != nil {
+		writeJSON(w, map[string]string{"error": err.Error(), "via": via})
+		return
+	}
+	writeJSON(w, map[string]string{"ip": ip, "via": via})
+}
+
 func handleCreateSlot(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name string `json:"name"`
@@ -1300,6 +1308,7 @@ func Run() {
 	mux.HandleFunc("/api/vmip", handleVMIP)
 	mux.HandleFunc("/api/guest", handleGuest)
 	mux.HandleFunc("/api/proxy", handleProxy)
+	mux.HandleFunc("/api/checkip", handleCheckIP)
 	mux.HandleFunc("/api/elevate", handleElevate)
 	mux.HandleFunc("/api/createslot", handleCreateSlot)
 	mux.HandleFunc("/api/syspage", handleSysPage)

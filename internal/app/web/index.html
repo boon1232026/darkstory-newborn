@@ -335,10 +335,14 @@ function cardHTML(slot) {
         <button class="sm" onclick="randGUID('${slot}')" ${dis}>สุ่ม ID</button>
       </div>
       <div class="row">
-        <input id="cfg-proxy-${slot}" placeholder="proxy host:port (ไม่บังคับ)" value="${c.proxy||''}" style="flex:1;min-width:170px">
+        <input id="cfg-proxy-${slot}" placeholder="proxy host:port หรือ host:port:user:pass" value="${c.proxy||''}" style="flex:1;min-width:170px">
         <label class="cb"><input type="checkbox" id="cfg-atLaunch-${slot}" ${c.atLaunch?'checked':''}> ใช้ proxy ตอนเปิด</label>
-        <label class="cb">ค้างค่า <input type="number" id="cfg-hold-${slot}" value="${c.hold||45}" min="5" style="width:56px"> วิ</label>
-        <label class="cb"><input type="checkbox" id="cfg-holdUntilExit-${slot}" ${c.holdUntilExit?'checked':''}> ค้างจนเกมปิด</label>
+        <button class="sm" onclick="checkIP('${slot}')">เช็ค IP</button>
+        <span class="hint" style="margin:0" id="ip-${slot}"></span>
+      </div>
+      <div class="row">
+        <label class="cb"><input type="checkbox" id="cfg-bind-${slot}" ${c.bind?'checked':''}> Bind การ์ดเน็ตที่เลือก (ออกเน็ตเส้นของการ์ดนั้น)</label>
+        <span class="hint" style="margin:0">proxy = จอนี้ออก IP ของ proxy — แต่ละจอออก IP ต่างกันได้ (ลิมิตเกมนับต่อ IP)</span>
       </div>
       <div class="row">
         <input id="cfg-server-${slot}" list="ds-servers" placeholder="server เกม (ว่าง = อัตโนมัติ)" value="${c.server||''}" style="flex:1;min-width:170px">
@@ -371,11 +375,9 @@ async function saveCfg(s){
     machineID: $('#cfg-machineID-'+s).value.trim(),
     proxy: $('#cfg-proxy-'+s).value.trim(),
     atLaunch: $('#cfg-atLaunch-'+s).checked,
-    hold: +$('#cfg-hold-'+s).value||45,
-    holdUntilExit: $('#cfg-holdUntilExit-'+s).checked,
     keyID: (slots[s]&&slots[s].keyID)||0,
     noFake: $('#cfg-nofake-'+s).checked,
-    bind: (slots[s]&&slots[s].bind)||false,
+    bind: $('#cfg-bind-'+s).checked,
     server: $('#cfg-server-'+s).value.trim(),
     shareWith: $('#cfg-share-'+s).value.trim(),
   };
@@ -384,6 +386,13 @@ async function saveCfg(s){
 
 async function openSlot(slot){
   post('/api/open',{slot}, $('#msg-'+slot));
+}
+
+async function checkIP(s){
+  const el=$('#ip-'+s);
+  el.textContent='กำลังเช็ค…';
+  const j=await api('/api/checkip',{slot:s});
+  el.textContent = j.ip ? `IP จอนี้: ${j.ip} (${j.via||''})` : 'เช็คไม่ได้: '+(j.error||'?');
 }
 
 function toggleAdv(){
