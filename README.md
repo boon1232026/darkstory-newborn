@@ -44,7 +44,7 @@ sh mac/build-mac.sh    # ได้ "DarkStory Sessions.app" + DarkStorySessions-
 | เปิดหน้าจัดการ Proxy ของ Windows | ✅ |
 | เปิดหน้าจัดการ Network Adapter | ✅ |
 | เปลี่ยน MAC Address แยกแต่ละจอ | ✅ (ตาม adapter ที่ assign ให้จอนั้น) |
-| กำหนด Proxy แยกแต่ละจอ | ✅ (apply ตอนเปิดเกม แล้ว restore คืน) |
+| กำหนด Proxy แยกแต่ละจอ | ✅ (per-process tunnel ผ่าน DS_SOCKS — ออก IP ของ proxy จริง) |
 | Machine ID ปลอมแยกแต่ละจอ (fingerprint) | ✅ (MachineGuid/SQM/HwProfile คงที่ต่อจอ) |
 | Bind จอเข้ากับ adapter เฉพาะ (ForceBindIP) | ✅ (ถ้ามี ForceBindIP64.exe) |
 
@@ -61,14 +61,18 @@ MAC Address เป็นของ **network adapter** ไม่ใช่ขอ�
    - adapter จะดับไปแป๊บนึงตอนเปลี่ยน — ปกติ
 3. **Reset** = ลบ override กลับไปใช้ MAC จากโรงงาน
 
-### Proxy แยกแต่ละจอ — สิ่งที่ต้องเข้าใจ
+### Proxy แยกแต่ละจอ — ออก IP ต่างกันจริงต่อจอ
 
-Windows proxy เป็น per-user (ใช้ร่วมกันทั้งเครื่อง) โปรแกรมเลยทำแบบนี้แทน:
+เซิร์ฟเวอร์เกมจำกัด **จำนวน session ต่อ public IP** (วัดแล้ว ~6 จอต่อ IP — fingerprint/เครื่องปลอมช่วยไม่ได้) ทางเดียวที่เพิ่มจอได้คือเพิ่ม IP:
 
-- ตั้งค่า proxy ของแต่ละจอในการ์ด → เปิดจอนั้น → โปรแกรม **set Windows proxy ตามจอนั้นก่อนเปิดเกม** แล้ว **restore ค่าเดิมหลังผ่านไป N วินาที** (ตั้งได้ใน hold)
-- ได้ผลถ้าเกมอ่านค่า proxy ตอน start (login/update ผ่าน HTTPS มักจะผ่าน proxy)
-- ⚠️ ถ้าเกมใช้ raw socket ตรงๆ จะ **ไม่ผ่าน HTTP proxy** — ถ้าต้องการบังคับทุก traffic ของจอไป proxy จริงๆ ต้องใช้ proxifier (เช่น Proxifier/ProxyCap/Proxifyre) หรือเปิดแต่ละจอด้วย Windows user คนละคน
-- ปุ่ม **Set Windows proxy / Restore** ใต้ตาราง proxy สำหรับ set ทันทีแบบ manual
+- ใส่ proxy ของแต่ละจอในช่อง `proxy host:port หรือ host:port:user:pass` + ติ๊ก **ใช้ proxy ตอนเปิด** → บันทึก
+- ตอนเปิด โปรแกรมเปิด **loopback relay ต่อจอ** (`127.0.0.1:<port>`) แล้วส่ง `DS_SOCKS` ให้ตัว patch ใน process เกม (DSFakes) — hook `Socket.Connect*` ให้วิ่งผ่าน relay → relay ต่อออก proxy จริงพร้อม auth (SOCKS5)
+- ผล: **ทุก connection ของจอนั้นออก public IP ของ proxy** ไม่ต้อง proxifier ภายนอก ไม่กระทบจออื่น
+- ปุ่ม **เช็ค IP** วัดว่าจอนั้นออก IP ไหนจริง (ผ่าน proxy / bind adapter / เน็ตตรง)
+
+**สูตรนับจอ:** `จำนวน public IP × 6` — เน็ตบ้าน 1 IP (6 จอ) + proxy เช่า 1 ตัว (+6 จอ) = 12 จอ; อยากได้เพิ่มก็เช่า proxy เพิ่มหรือซิมมือถือ+Bind — อย่าใส่จอเกิน 6 จอต่อ IP เดียวกัน (เด้งเหมือนเดิม)
+
+ปุ่ม **Set Windows proxy / Restore** ใต้ตาราง proxy เหลือไว้สำหรับ manual/emergency เท่านั้น
 
 ### Machine ID ปลอมต่อจอ (fingerprint)
 
