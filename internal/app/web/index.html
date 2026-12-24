@@ -391,7 +391,10 @@ async function openSlot(slot){
 async function checkIP(s){
   const el=$('#ip-'+s);
   el.textContent='กำลังเช็ค…';
-  const j=await api('/api/checkip',{slot:s});
+  const j=await api('/api/checkip',{slot:s,
+    proxy:$('#cfg-proxy-'+s).value.trim(),
+    bind:$('#cfg-bind-'+s).checked,
+    adapter:$('#cfg-adapter-'+s).value});
   el.textContent = j.ip ? `IP จอนี้: ${j.ip} (${j.via||''})` : 'เช็คไม่ได้: '+(j.error||'?');
 }
 

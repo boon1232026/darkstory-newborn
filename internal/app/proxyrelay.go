@@ -289,18 +289,28 @@ func upstreamDial(up proxyUpstream, target string) (net.Conn, error) {
 
 // ---------- check what public IP a slot exits on ----------
 
-func checkPublicIP(slot string) (string, string, error) {
+// checkPublicIP resolves which public IP a slot's traffic exits on. The
+// proxy/bind values come from the settings form (unsaved edits count),
+// falling back to the saved config when the form omitted them.
+func checkPublicIP(slot, proxy string, bind bool, adapter string) (string, string, error) {
 	cfg := slots[slot]
-	if cfg != nil && cfg.Proxy != "" {
-		up, err := parseProxySpec(cfg.Proxy)
+	if proxy == "" && cfg != nil {
+		proxy = cfg.Proxy
+	}
+	if adapter == "" && cfg != nil {
+		bind = cfg.Bind
+		adapter = cfg.AdapterGUID
+	}
+	if proxy != "" {
+		up, err := parseProxySpec(proxy)
 		if err != nil {
 			return "", "", err
 		}
 		ip, err := fetchIP(upstreamDialer(up))
 		return ip, "proxy " + up.addr, err
 	}
-	if cfg != nil && cfg.Bind && cfg.AdapterGUID != "" {
-		local := backend.AdapterIPv4(cfg.AdapterGUID)
+	if bind && adapter != "" {
+		local := backend.AdapterIPv4(adapter)
 		if local == "" {
 			return "", "", fmt.Errorf("adapter has no IPv4")
 		}

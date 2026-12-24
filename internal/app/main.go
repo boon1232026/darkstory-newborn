@@ -1139,13 +1139,16 @@ func handleProxy(w http.ResponseWriter, r *http.Request) {
 
 func handleCheckIP(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Slot string `json:"slot"`
+		Slot    string `json:"slot"`
+		Proxy   string `json:"proxy"`
+		Bind    bool   `json:"bind"`
+		Adapter string `json:"adapter"`
 	}
 	if json.NewDecoder(r.Body).Decode(&req) != nil || req.Slot == "" {
 		apiFail(w, "bad request")
 		return
 	}
-	ip, via, err := checkPublicIP(req.Slot)
+	ip, via, err := checkPublicIP(req.Slot, req.Proxy, req.Bind, req.Adapter)
 	if err != nil {
 		writeJSON(w, map[string]string{"error": err.Error(), "via": via})
 		return
