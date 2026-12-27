@@ -132,7 +132,8 @@ func (r *slotRelay) serve(c net.Conn) {
 	replyOK()
 	logEvent("%s    proxy %s -> %s", r.slot, target, r.up.addr)
 	go io.Copy(up, br)
-	io.Copy(c, up)
+	n, _ := io.Copy(c, up)
+	logEvent("%s    proxy closed %s (%d bytes)", r.slot, target, n)
 }
 
 // ---------- game side: anonymous SOCKS5 ----------
@@ -224,6 +225,13 @@ func upstreamDial(up proxyUpstream, target string) (net.Conn, error) {
 	c, err := net.DialTimeout("tcp", up.addr, 10*time.Second)
 	if err != nil {
 		return nil, err
+	}
+	// keep the upstream link alive through NAT/proxy idle timeouts —
+	// game sockets stay open for the whole session and silent drops
+	// look like kicks to the player.
+	if tc, ok := c.(*net.TCPConn); ok {
+		tc.SetKeepAlive(true)
+		tc.SetKeepAlivePeriod(30 * time.Second)
 	}
 	fail := func(e error) (net.Conn, error) {
 		c.Close()
