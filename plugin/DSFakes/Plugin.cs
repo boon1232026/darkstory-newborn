@@ -270,6 +270,7 @@ namespace DSFakes
             try
             {
                 if (__args == null || __args.Length == 0) return;
+                if (__instance != null && __instance.ProtocolType != System.Net.Sockets.ProtocolType.Tcp) return;
                 var e = __args[__args.Length - 1] as System.Net.Sockets.SocketAsyncEventArgs;
                 if (e != null)
                 {

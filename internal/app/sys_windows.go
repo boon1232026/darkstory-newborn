@@ -1132,7 +1132,16 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 				)
 			}
 			if socksPort > 0 {
-				env = append(env, "DS_SOCKS=127.0.0.1:"+strconv.Itoa(socksPort))
+				relay := "127.0.0.1:" + strconv.Itoa(socksPort)
+				env = append(env,
+					"DS_SOCKS="+relay,
+					// native UnityWebRequest/curl paths bypass the managed
+					// socket hook — libcurl honors these env vars.
+					"HTTP_PROXY=http://"+relay,
+					"HTTPS_PROXY=http://"+relay,
+					"http_proxy=http://"+relay,
+					"https_proxy=http://"+relay,
+				)
 				logEvent("%s    proxy tunnel 127.0.0.1:%d -> %s", slot, socksPort, cfg.Proxy)
 			}
 		}
