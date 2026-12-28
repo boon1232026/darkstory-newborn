@@ -178,10 +178,21 @@ func sampler() {
 }
 
 func status() Status {
+	// Slow backend calls (vmrun list, WMI adapters, registry) run BEFORE
+	// taking mu — holding the lock across them froze every UI action
+	// whenever one stalled.
+	names := backend.DetectSlots()
+	ads, _ := backend.Adapters()
+	vms := cachedVMs()
+	probeGuests(vms)
+	px := backend.ReadProxy()
+	fbi := backend.FindForceBindIP()
+	wg := backend.FindWireGuard()
+	vmr := backend.FindVMRun()
+	fp := backend.Fingerprint()
+
 	mu.Lock()
 	defer mu.Unlock()
-	// keep slot list fresh (new DS* folders appear when copied)
-	names := backend.DetectSlots()
 	for k := range slots {
 		found := false
 		for _, n := range names {
@@ -199,7 +210,6 @@ func status() Status {
 			slots[n] = defaultSlotConfig()
 		}
 	}
-	ads, _ := backend.Adapters()
 	sl := map[string]SlotConfig{}
 	for k, v := range slots {
 		sl[k] = *v
@@ -210,15 +220,34 @@ func status() Status {
 		Mode: backend.Platform(), Admin: backend.IsAdmin(), Time: time.Now().Format("15:04:05"),
 		Version: Version,
 		Procs: lastScan, TotalCPU: lastTotalCPU, TotalMemMB: lastTotalMem,
-		Adapters: ads, Proxy: backend.ReadProxy(), Slots: sl, Events: ev,
-		ForceBindIP: backend.FindForceBindIP(), WireGuard: backend.FindWireGuard(),
-		VMRun:       backend.FindVMRun(),
+		Adapters: ads, Proxy: px, Slots: sl, Events: ev,
+		ForceBindIP: fbi, WireGuard: wg,
+		VMRun:       vmr,
 		Platform:    runtime.GOOS,
-		Fingerprint: backend.Fingerprint(),
+		Fingerprint: fp,
+		VMs:         vms,
 	}
-	st.VMs, _ = backend.VMs()
-	probeGuests(st.VMs)
 	return st
+}
+
+// backend.VMs() shells out to vmrun + scans .vmx files — too expensive
+// to run on every 2s status poll. Refresh at most every 10s.
+var vmCache = struct {
+	sync.Mutex
+	at time.Time
+	v  []VMInfo
+}{}
+
+func cachedVMs() []VMInfo {
+	vmCache.Lock()
+	defer vmCache.Unlock()
+	if time.Since(vmCache.at) < 10*time.Second && vmCache.v != nil {
+		return vmCache.v
+	}
+	v, _ := backend.VMs()
+	vmCache.v = v
+	vmCache.at = time.Now()
+	return v
 }
 
 // vmIPs maps .vmx path -> manually entered guest IP (bridged setups where

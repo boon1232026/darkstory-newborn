@@ -131,7 +131,13 @@ func (r *slotRelay) serve(c net.Conn) {
 	defer up.Close()
 	replyOK()
 	logEvent("%s    proxy %s -> %s", r.slot, target, r.up.addr)
-	go io.Copy(up, br)
+	// Whichever direction ends first must close the other side — a dead
+	// game conn with a keepalived upstream would otherwise leak the
+	// goroutine + socket forever (this froze the app after long uptime).
+	go func() {
+		io.Copy(up, br)
+		up.Close()
+	}()
 	n, _ := io.Copy(c, up)
 	logEvent("%s    proxy closed %s (%d bytes)", r.slot, target, n)
 }
