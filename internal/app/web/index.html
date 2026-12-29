@@ -655,8 +655,20 @@ function drawChart(){
 
 $('#btnElevate').onclick=elevate;
 
+let deadPolls=0;
 async function refresh(){
-  try{ const j=await api('/api/status'); render(j); }catch(e){}
+  try{
+    const j=await api('/api/status'); render(j);
+    deadPolls=0;
+  }catch(e){
+    // the page outlives the program — say so instead of looking frozen
+    if(++deadPolls>=3){
+      $('#timeBadge').textContent='โปรแกรมหยุดทำงาน — เปิด DarkStorySessions ใหม่';
+      $('#timeBadge').className='badge warn';
+    }
+    return;
+  }
+  $('#timeBadge').className='badge';
 }
 refresh(); pollHistory();
 setInterval(refresh,2000); setInterval(pollHistory,4000);

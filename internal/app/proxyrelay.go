@@ -307,7 +307,9 @@ func upstreamDial(up proxyUpstream, target string) (net.Conn, error) {
 // proxy/bind values come from the settings form (unsaved edits count),
 // falling back to the saved config when the form omitted them.
 func checkPublicIP(slot, proxy string, bind bool, adapter string) (string, string, error) {
+	mu.Lock()
 	cfg := slots[slot]
+	mu.Unlock()
 	if proxy == "" && cfg != nil {
 		proxy = cfg.Proxy
 	}

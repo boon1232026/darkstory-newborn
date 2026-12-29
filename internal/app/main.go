@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -372,7 +373,9 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 		apiFail(w, "bad request")
 		return
 	}
+	mu.Lock()
 	cfg := slots[req.Slot]
+	mu.Unlock()
 	if cfg == nil {
 		cfg = &SlotConfig{}
 	}
@@ -419,10 +422,11 @@ func handleOpen(w http.ResponseWriter, r *http.Request) {
 			c.FakeID, c.HoldUntilExit = true, true
 			eff = &c
 			shared = own.ShareWith
-		} else {
-			logEvent("%s    แชร์เครื่องกับ %s ไม่ได้ — ใช้เครื่องของตัวเองแทน", req.Slot, own.ShareWith)
 		}
 		mu.Unlock()
+		if shared == "" { // logEvent takes mu — never call it while holding the lock
+			logEvent("%s    แชร์เครื่องกับ %s ไม่ได้ — ใช้เครื่องของตัวเองแทน", req.Slot, own.ShareWith)
+		}
 	}
 	// One window = one machine: the slot owns a fingerprint key index no
 	// other slot ever gets — key numbers are burned permanently because
@@ -866,7 +870,7 @@ func handleSlot(w http.ResponseWriter, r *http.Request) {
 		Slot string     `json:"slot"`
 		Cfg  SlotConfig `json:"cfg"`
 	}
-	if json.NewDecoder(r.Body).Decode(&req) != nil || slots[req.Slot] == nil {
+	if json.NewDecoder(r.Body).Decode(&req) != nil {
 		apiFail(w, "bad request")
 		return
 	}
@@ -874,13 +878,18 @@ func handleSlot(w http.ResponseWriter, r *http.Request) {
 		req.Cfg.HoldSec = 5
 	}
 	mu.Lock()
+	if slots[req.Slot] == nil {
+		mu.Unlock()
+		apiFail(w, "bad request")
+		return
+	}
 	// KeyID is server-managed (allocated once, never reused) — a settings
 	// form posting a stale or empty value must not overwrite it.
 	req.Cfg.KeyID = slots[req.Slot].KeyID
 	req.Cfg.ShareWith = normShareWith(req.Cfg.ShareWith, req.Slot)
 	slots[req.Slot] = &req.Cfg
-	mu.Unlock()
 	saveSlots(slots)
+	mu.Unlock()
 	apiOK(w, "saved")
 }
 
@@ -1308,6 +1317,13 @@ func Run() {
 		if err := backend.Elevate(); err == nil {
 			os.Exit(0)
 		}
+	}
+	// A Go fatal error (the kind that kills the whole process) otherwise
+	// vanishes with the hidden console — keep it in crash.log next to the exe.
+	if f, err := os.OpenFile(filepath.Join(appDir(), "crash.log"),
+		os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644); err == nil {
+		fmt.Fprintf(f, "\n=== start %s  v%s ===\n", time.Now().Format("2006-01-02 15:04:05"), Version)
+		_ = debug.SetCrashOutput(f, debug.CrashOptions{})
 	}
 	setSlotNames(backend.DetectSlots())
 	slots = loadSlots()

@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -109,19 +110,36 @@ func ftSec(f windows.Filetime) float64 {
 	return float64(uint64(f.HighDateTime)<<32|uint64(f.LowDateTime)) / 1e7
 }
 
+// The EnumWindows callback is registered ONCE: the Go runtime allows only
+// 2000 syscall callbacks per process and never frees them, so creating one
+// per scan (every 2s) killed the whole program after ~67 minutes with
+// "too many callback functions" — taking every slot's proxy relay with it.
+var enumWin struct {
+	sync.Mutex
+	once sync.Once
+	cb   uintptr
+	out  map[uint32]uintptr
+}
+
 func visibleWindows() map[uint32]uintptr {
-	out := map[uint32]uintptr{}
-	cb := syscall.NewCallback(func(hwnd, l uintptr) uintptr {
-		var pid uint32
-		pWindowPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-		if _, ok := out[pid]; !ok {
-			if v, _, _ := pWindowVisible.Call(hwnd); v != 0 {
-				out[pid] = hwnd
+	enumWin.Lock()
+	defer enumWin.Unlock()
+	enumWin.once.Do(func() {
+		enumWin.cb = syscall.NewCallback(func(hwnd, l uintptr) uintptr {
+			var pid uint32
+			pWindowPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+			if _, ok := enumWin.out[pid]; !ok {
+				if v, _, _ := pWindowVisible.Call(hwnd); v != 0 {
+					enumWin.out[pid] = hwnd
+				}
 			}
-		}
-		return 1
+			return 1
+		})
 	})
-	pEnumWindows.Call(cb, 0)
+	enumWin.out = map[uint32]uintptr{}
+	pEnumWindows.Call(enumWin.cb, 0)
+	out := enumWin.out
+	enumWin.out = nil
 	return out
 }
 
@@ -883,7 +901,7 @@ vmlist%d.DisplayName = "%s"
 vmlist%d.ItemID = "%d"
 vmlist%d.Index = "%d"
 vmlist%d.Policy = "vm.user"
-`, n, vmxPath, n, name, n, n, n, n)
+`, n, vmxPath, n, name, n, n, n, n, n)
 	_ = os.WriteFile(inv, []byte(txt), 0644)
 }
 
@@ -1120,7 +1138,7 @@ func (w *winBackend) OpenGame(slot string, cfg SlotConfig) (string, error) {
 		if err := deployFakes(folder); err != nil {
 			logEvent("%s    fakes deploy failed: %s", slot, err)
 		} else {
-			env = append(os.Environ())
+			env = os.Environ()
 			if spoof {
 				env = append(env,
 					"DS_HWID="+cfg.MachineID,
